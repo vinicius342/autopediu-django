@@ -48,6 +48,9 @@ jobs:
           JWT_SIGNING_KEY: ci-only-jwt-signing-key-for-deploy-check-fedcba9876543210
           ADMIN_URL: ci-admin-path/
           DJANGO_ALLOWED_HOSTS: api.example.com
+          RESEND_API_KEY: ci-only-placeholder
+          DEFAULT_FROM_EMAIL: ci@example.com
+          FRONTEND_URL: https://example.com
         run: uv run python manage.py check --deploy
       - run: uv run pytest --cov --cov-fail-under=85
       - run: uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
