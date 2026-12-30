@@ -37,6 +37,15 @@ class StrictCharField(serializers.CharField):
         return super().to_internal_value(data)
 
 
+class StrictEmailField(serializers.EmailField):
+    """So string JSON (sem NUL/surrogate) e e-mail valido; aparado, sem alterar a caixa."""
+
+    def to_internal_value(self, data: Any) -> str:
+        if not isinstance(data, str) or has_unstorable_chars(data):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
 class StrictBooleanField(serializers.BooleanField):
     """So true/false JSON: "true", 1 e "yes" sao rejeitados."""
 

@@ -122,7 +122,17 @@ SIMPLE_JWT: dict[str, Any] = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# --- E-mail / links ------------------------------------------------------------------------
+# Backend padrao: console (dev) / locmem (test) / Resend (prod); ver os modulos de settings.
+FRONTEND_URL: str = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
+DEFAULT_FROM_EMAIL: str = env("DEFAULT_FROM_EMAIL", default="AutoPediu <no-reply@localhost>")
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+RESEND_API_KEY: str = env("RESEND_API_KEY", default="")
+
 # --- Billing -----------------------------------------------------------------------------
+# Assinatura criada no cadastro: preco em centavos e meses de trial.
+BILLING_PRICE_CENTS: int = env.int("BILLING_PRICE_CENTS", default=3999)
+TRIAL_PERIOD_MONTHS: int = env.int("TRIAL_PERIOD_MONTHS", default=3)
 # Loja bloqueada: fatura pendente/rejeitada vencida ha mais de N dias (calculado na leitura, D6).
 BILLING_BLOCK_THRESHOLD_DAYS: int = env.int("BILLING_BLOCK_THRESHOLD_DAYS", default=15)
 

@@ -2,11 +2,6 @@
 
 Legenda: `[ ]` pendente · `[x]` concluido
 
-## Decisoes adiadas
-
-- [ ] **`Pizza.available` na criacao do pedido:** manter sem checar (comportamento do sistema anterior)
-  ou passar a checar. Recomendacao: checar. Decidir antes de implementar o service de pedido.
-
 ## Rotas da loja (F1, etapa 1)
 
 - [ ] `payment_methods` e gravado em snake_case (`pix_data`, `key_type`, `value_type`), pois passa pelo parser
@@ -19,8 +14,8 @@ Legenda: `[ ]` pendente · `[x]` concluido
   passara a enviar so o que mudou.
 - [ ] Limites escolhidos (nao vinham da spec): 100 faixas de horario, 200 pausas, 200 cidades, 500 bairros por
   cidade, entrega ate 10.000 min e R$ 100.000,00 de taxa. Ajustar se o negocio pedir.
-- [ ] Corrida na criacao do slug: `generate_public_slug` consulta antes de gravar; o `register_owner` (F2) deve
-  tratar `IntegrityError` do UNIQUE com nova tentativa.
+- [x] Corrida na criacao do slug: `register_owner` (F2) trata `IntegrityError` do UNIQUE com ate 3 tentativas
+  (id novo + sufixo). Falhar todas desfaz o cadastro (erro 500).
 - [ ] **Limite de corpo (M2):** o Django limita o corpo a 2,5 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`), e 200
   cidades x 500 bairros pode passar disso (estouro vira 400). Decidir se reduz os limites de itens ou sobe o
   limite de corpo so para `PUT /store/delivery-area`.
@@ -69,13 +64,31 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Teste de migracao reversa (`migrate zero`) no CI.
 - [ ] Gunicorn sem log de acesso; revisar observabilidade na F6.
 
+## Auth e cadastro (F2)
+
+- [x] Rotas `auth/*`, `register_owner` atomico, throttles, e-mail Resend/console, matriz de permissoes.
+- [ ] Rotas `auth/logout`, `auth/me` e `auth/password/change` exigem so usuario autenticado (nao precisam de
+  loja); estao na lista `AUTHENTICATED_ROUTES` da matriz de permissoes.
+- [ ] `password/change` devolve `{access, refresh}` novos (revoga todas as sessoes e mantem a atual); o front
+  (F5) precisa guardar o par devolvido. `password/reset/confirm` tambem revoga todas as sessoes.
+- [ ] Reuso de refresh ja rotacionado so responde 401; nao revoga a familia inteira (deteccao de roubo).
+  Avaliar na F6 junto com o cookie `httpOnly` (D2).
+- [ ] `OutstandingToken` cresce a cada login/refresh; agendar `flushexpiredtokens` no `run_scheduled_jobs` (F4).
+- [ ] Reset: o envio do e-mail e sincrono na requisicao; com Resend lento a resposta demora (o tempo difere
+  entre e-mail existente e inexistente). Mover para fila/thread se o volume ou o risco justificar.
+- [ ] Cadastro revela e-mail ja usado (`EMAIL_IN_USE`, por contrato); a protecao e o throttle de 5/h por IP.
+  Nao ha verificacao de e-mail no cadastro.
+- [ ] Data do trial usa o fuso da loja (`America/Sao_Paulo`); o sistema anterior usava UTC.
+- [ ] Verificar em staging: dominio do remetente no Resend e entrega real do e-mail de reset.
+
 ## Documentacao
 
 - [ ] Estrutura `docs/adr` e `docs/api.md`; README de portfolio (diagrama, decisoes, demo).
 
 ## Catálogo
 
-- [ ] D7 (adiada): `pizzas.available` continua sem checagem no pedido; decidir antes da F3.
+- [x] D7 (decidida em 2026-12-30): `Pizza.available=false` desliga a pizza inteira (tamanhos e sabores
+  também). A F3 deve checar `Pizza.available` na criação do pedido; o cardápio público deve refletir isso.
 - [x] Contrato único de `DELETE`/unlink (catálogo E complementos): `200 {ok: true, data: true}` (o front faz
   `return true`), OpenAPI com `200` booleano. Sem `message` no topo, como prevê a seção 5: o renderer do
   envelope não suporta campos extras no sucesso; ajuste no `core` se o front exigir.

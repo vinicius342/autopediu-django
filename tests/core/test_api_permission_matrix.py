@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from django.urls import URLPattern, URLResolver, get_resolver
+from rest_framework.permissions import IsAuthenticated
 
 from apps.core.permissions import StoreOwnerPermission
 
@@ -23,6 +24,23 @@ PUBLIC_ROUTES = {
     "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/flavors",
     "public/stores/<uuid:store_id>/complements",
     "public/stores/<uuid:store_id>/menu",
+}
+
+# Rotas de autenticacao SEM credencial (POST). Tem throttle proprio e validam o corpo; ver
+# tests/accounts. Cada uma responde 400 a um corpo vazio, nunca 401/500.
+PUBLIC_AUTH_ROUTES = {
+    "auth/register",
+    "auth/login",
+    "auth/refresh",
+    "auth/password/reset",
+    "auth/password/reset/confirm",
+}
+
+# Exigem so usuario autenticado (nao dependem de loja: ex.: conta de staff sem loja).
+AUTHENTICATED_ROUTES = {
+    "auth/logout",
+    "auth/me",
+    "auth/password/change",
 }
 
 SAMPLES = {"uuid": str(uuid.uuid4()), "slug": "qualquer", "int": "1", "str": "x"}
@@ -61,8 +79,11 @@ def methods_of(callback: Any) -> list[str]:
 
 
 ROUTES = api_routes()
-PRIVATE = [(r, cb) for r, cb in ROUTES if r not in PUBLIC_ROUTES]
+NOT_STORE_ROUTES = PUBLIC_ROUTES | PUBLIC_AUTH_ROUTES | AUTHENTICATED_ROUTES
+PRIVATE = [(r, cb) for r, cb in ROUTES if r not in NOT_STORE_ROUTES]
 PUBLIC = [(r, cb) for r, cb in ROUTES if r in PUBLIC_ROUTES]
+PUBLIC_AUTH = [(r, cb) for r, cb in ROUTES if r in PUBLIC_AUTH_ROUTES]
+AUTHENTICATED = [(r, cb) for r, cb in ROUTES if r in AUTHENTICATED_ROUTES]
 
 
 def test_o_resolver_encontrou_rotas():
@@ -72,7 +93,7 @@ def test_o_resolver_encontrou_rotas():
 
 def test_toda_rota_publica_da_allowlist_existe():
     found = {r for r, _ in ROUTES}
-    assert found >= PUBLIC_ROUTES, f"allowlist com rota inexistente: {PUBLIC_ROUTES - found}"
+    assert found >= NOT_STORE_ROUTES, f"allowlist com rota inexistente: {NOT_STORE_ROUTES - found}"
 
 
 @pytest.mark.parametrize(("route", "callback"), PRIVATE, ids=[r for r, _ in PRIVATE])
@@ -97,3 +118,30 @@ def test_rota_publica_nao_exige_token(api_client, route, callback):
         assert method in READ_METHODS, f"{route}: rota publica com {method}"
         response = getattr(api_client, method)(concrete(route))
         assert response.status_code in (200, 404), f"{method.upper()} {route}"
+
+
+@pytest.mark.parametrize(("route", "callback"), PUBLIC_AUTH, ids=[r for r, _ in PUBLIC_AUTH])
+def test_rota_publica_de_auth_so_aceita_post_e_valida_o_corpo(api_client, route, callback):
+    assert methods_of(callback) == ["post"], route
+    response = api_client.post(concrete(route), {}, format="json")
+    assert response.status_code == 400, route
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(("route", "callback"), PUBLIC_AUTH, ids=[r for r, _ in PUBLIC_AUTH])
+def test_rota_publica_de_auth_tem_throttle_proprio(route, callback):
+    assert callback.cls.throttle_classes, route
+    assert callback.cls.authentication_classes == [], route
+
+
+@pytest.mark.parametrize(("route", "callback"), AUTHENTICATED, ids=[r for r, _ in AUTHENTICATED])
+def test_rota_autenticada_sem_token_da_401(api_client, route, callback):
+    for method in methods_of(callback):
+        response = getattr(api_client, method)(concrete(route), {}, format="json")
+        assert response.status_code == 401, f"{method.upper()} {route}"
+        assert response.json() == {"ok": False, "message": MESSAGE}
+
+
+@pytest.mark.parametrize(("route", "callback"), AUTHENTICATED, ids=[r for r, _ in AUTHENTICATED])
+def test_rota_autenticada_exige_is_authenticated(route, callback):
+    assert IsAuthenticated in callback.cls.permission_classes, route

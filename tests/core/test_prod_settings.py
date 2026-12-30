@@ -17,6 +17,9 @@ VALID_ENV = {
     "ADMIN_URL": "painel-x7/",
     "DJANGO_ALLOWED_HOSTS": "api.example.com",
     "DATABASE_URL": "sqlite:///:memory:",
+    "RESEND_API_KEY": "re_" + "x" * 20,
+    "DEFAULT_FROM_EMAIL": "AutoPediu <no-reply@example.com>",
+    "FRONTEND_URL": "https://app.example.com",
 }
 
 PROGRAM = (
@@ -65,6 +68,10 @@ def test_prod_valido():
         ({"DJANGO_ALLOWED_HOSTS": "*"}, "'*'"),
         ({"DJANGO_ALLOWED_HOSTS": "api.example.com,*"}, "'*'"),
         ({"DJANGO_ALLOWED_HOSTS": ""}, "obrigatorio"),
+        ({"RESEND_API_KEY": ""}, "RESEND_API_KEY"),
+        ({"DEFAULT_FROM_EMAIL": "AutoPediu <no-reply@localhost>"}, "DEFAULT_FROM_EMAIL"),
+        ({"DEFAULT_FROM_EMAIL": "sem-arroba"}, "DEFAULT_FROM_EMAIL"),
+        ({"FRONTEND_URL": "http://app.example.com"}, "FRONTEND_URL"),
     ],
 )
 def test_prod_invalido(overrides, fragmento):

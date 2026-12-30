@@ -1,7 +1,16 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import ALLOWED_HOSTS, JWT_SIGNING_KEY, LOGGING, SECRET_KEY, env
+from .base import (
+    ALLOWED_HOSTS,
+    DEFAULT_FROM_EMAIL,
+    FRONTEND_URL,
+    JWT_SIGNING_KEY,
+    LOGGING,
+    RESEND_API_KEY,
+    SECRET_KEY,
+    env,
+)
 
 DEBUG = False
 
@@ -25,6 +34,15 @@ if "*" in ALLOWED_HOSTS:
     raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS nao pode conter '*'.")
 # Healthcheck da Railway chega com este Host.
 ALLOWED_HOSTS = [*ALLOWED_HOSTS, "healthcheck.railway.app"]
+
+if not RESEND_API_KEY:
+    raise ImproperlyConfigured("RESEND_API_KEY e obrigatorio em producao.")
+if "@localhost" in DEFAULT_FROM_EMAIL or "@" not in DEFAULT_FROM_EMAIL:
+    raise ImproperlyConfigured("DEFAULT_FROM_EMAIL deve usar um dominio verificado em producao.")
+if not FRONTEND_URL.startswith("https://"):
+    raise ImproperlyConfigured("FRONTEND_URL deve ser https em producao (link de reset de senha).")
+
+EMAIL_BACKEND = "apps.core.email.ResendEmailBackend"
 
 ADMIN_URL = env("ADMIN_URL").strip("/") + "/"  # obrigatorio, sem padrao
 
