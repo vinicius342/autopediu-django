@@ -2,6 +2,9 @@ import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
+from tests.factories import StoreFactory
+from tests.utils import owner_client
+
 
 @pytest.fixture(autouse=True)
 def _clear_throttle_cache(db):
@@ -11,3 +14,24 @@ def _clear_throttle_cache(db):
 @pytest.fixture
 def api_client() -> APIClient:
     return APIClient()
+
+
+@pytest.fixture
+def store(db):
+    return StoreFactory()
+
+
+@pytest.fixture
+def other_store(db):
+    return StoreFactory()
+
+
+@pytest.fixture
+def auth_client(store) -> APIClient:
+    """Client autenticado como dono de `store`."""
+    return owner_client(store)
+
+
+@pytest.fixture
+def other_client(other_store) -> APIClient:
+    return owner_client(other_store)

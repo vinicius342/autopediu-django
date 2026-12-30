@@ -122,6 +122,10 @@ SIMPLE_JWT: dict[str, Any] = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# --- Billing -----------------------------------------------------------------------------
+# Loja bloqueada: fatura pendente/rejeitada vencida ha mais de N dias (calculado na leitura, D6).
+BILLING_BLOCK_THRESHOLD_DAYS: int = env.int("BILLING_BLOCK_THRESHOLD_DAYS", default=15)
+
 # --- i18n / fuso -------------------------------------------------------------------------
 LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"
@@ -155,10 +159,8 @@ CSRF_TRUSTED_ORIGINS: list[str] = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 # --- DRF ---------------------------------------------------------------------------------
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["apps.core.renderers.EnvelopeJSONRenderer"],
-    "DEFAULT_PARSER_CLASSES": [
-        "djangorestframework_camel_case.parser.CamelCaseJSONParser",
-        "djangorestframework_camel_case.parser.CamelCaseMultiPartParser",
-    ],
+    # So JSON por padrao; multipart volta via `parser_classes` na view de upload de imagem.
+    "DEFAULT_PARSER_CLASSES": ["apps.core.parsers.SafeCamelCaseJSONParser"],
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
@@ -195,6 +197,7 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.contrib.djangorestframework_camel_case.camelize_serializer_fields",
+        "apps.core.schema.envelope_postprocessing_hook",
     ],
 }
 

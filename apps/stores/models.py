@@ -93,7 +93,7 @@ class StoreSettings(TimestampedModel):
     )
     orders_sound_enabled = models.BooleanField(default=True)
     orders_sound_id = models.CharField(
-        max_length=32, choices=SoundId.choices, default=SoundId.VITORIA_SUAVE
+        max_length=32, choices=SoundId.choices, default=SoundId.DINHEIRO_RECEBIDO
     )
     printer_paper_width = models.CharField(
         max_length=4, choices=PaperWidth.choices, default=PaperWidth.MM80

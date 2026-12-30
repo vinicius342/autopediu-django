@@ -7,6 +7,35 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] **`Pizza.available` na criacao do pedido:** manter sem checar (comportamento do sistema anterior)
   ou passar a checar. Recomendacao: checar. Decidir antes de implementar o service de pedido.
 
+## Rotas da loja (F1, etapa 1)
+
+- [ ] `payment_methods` e gravado em snake_case (`pix_data`, `key_type`, `value_type`), pois passa pelo parser
+  camelCase; a API devolve camelCase. A importacao de dados do Firestore deve converter as chaves.
+- [ ] `adjustment.value` e `float` sem unidade definida (percentual ou reais, conforme `value_type`); como o
+  ajuste nao e aplicado ao total (D15), nada converte para centavos. Definir se o ajuste voltar a valer.
+- [ ] `PUT /store` aceita so campos de perfil e `closedForToday`; horarios e pausas tem rotas proprias. O front
+  (F5) precisa chamar as tres rotas onde hoje usa um unico upsert.
+- [ ] `PUT /store` com campos de texto ausentes limpa o valor (semantica do upsert legado). Revisar se o front
+  passara a enviar so o que mudou.
+- [ ] Limites escolhidos (nao vinham da spec): 100 faixas de horario, 200 pausas, 200 cidades, 500 bairros por
+  cidade, entrega ate 10.000 min e R$ 100.000,00 de taxa. Ajustar se o negocio pedir.
+- [ ] Corrida na criacao do slug: `generate_public_slug` consulta antes de gravar; o `register_owner` (F2) deve
+  tratar `IntegrityError` do UNIQUE com nova tentativa.
+- [ ] **Limite de corpo (M2):** o Django limita o corpo a 2,5 MB (`DATA_UPLOAD_MAX_MEMORY_SIZE`), e 200
+  cidades x 500 bairros pode passar disso (estouro vira 400). Decidir se reduz os limites de itens ou sobe o
+  limite de corpo so para `PUT /store/delivery-area`.
+- [ ] **`max_length` em `ListSerializer` (M3):** os stubs do DRF nao aceitam `max_length` em `many=True`; os
+  limites de itens sao checados em `validate_<campo>`. Trocar por `max_length` nativo se os stubs passarem a
+  suportar.
+- [ ] **`PUT /store` sem `logoUrl` zera o logo (M5):** semantica de upsert legado. Revisar quando existir upload
+  de imagem (D3), provavelmente passando o logo a ter rota propria ou a ser mantido quando ausente.
+- [ ] **Throttle especifico nas rotas privadas (M8):** hoje valem so `user` (300/min) e `anon`. Avaliar escopos
+  proprios para escritas (`PUT`) do painel.
+- [ ] `closedForToday` no futuro e devolvido tal como gravado; nao ha job que o limpe depois de vencido (a regra
+  de loja aberta ja ignora `resumeAt` passado).
+- [ ] `categoria.available_days` (catalogo, F3): `is_category_available_now` aceita `time_ranges` e `timeRanges`;
+  fixar uma so convencao quando o serializer de categoria for escrito.
+
 ## Infra e operacao
 
 - [ ] Criar o projeto na Railway (web + Postgres) e validar `/healthz` em staging; o deploy fica para

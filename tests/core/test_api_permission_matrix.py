@@ -1,0 +1,92 @@
+"""Matriz de permissao GERADA do resolver: toda rota de /api/v1/ fora da allowlist publica
+precisa responder 401 sem token. Uma rota nova entra na matriz automaticamente."""
+
+import re
+import uuid
+from typing import Any
+
+import pytest
+from django.urls import URLPattern, URLResolver, get_resolver
+
+from apps.core.permissions import StoreOwnerPermission
+
+# Allowlist EXPLICITA das rotas publicas (rota relativa a /api/v1/). Adicionar aqui e decisao
+# consciente: qualquer outra rota exige autenticacao.
+PUBLIC_ROUTES = {
+    "public/stores/by-slug/<slug:slug>",
+    "public/stores/<uuid:store_id>/settings",
+    "public/stores/<uuid:store_id>/delivery-area",
+}
+
+SAMPLES = {"uuid": str(uuid.uuid4()), "slug": "qualquer", "int": "1", "str": "x"}
+MESSAGE = "Sessão inválida ou expirada. Faça login novamente."
+READ_METHODS = {"get", "head", "options"}
+
+
+def _walk(patterns: list[Any], prefix: str = "") -> list[tuple[str, Any]]:
+    routes: list[tuple[str, Any]] = []
+    for p in patterns:
+        route = prefix + str(p.pattern)
+        if isinstance(p, URLResolver):
+            routes += _walk(p.url_patterns, route)
+        elif isinstance(p, URLPattern):
+            routes.append((route, p.callback))
+    return routes
+
+
+def api_routes() -> list[tuple[str, Any]]:
+    prefix = "api/v1/"
+    return [
+        (route.removeprefix(prefix), callback)
+        for route, callback in _walk(get_resolver().url_patterns)
+        if route.startswith(prefix)
+    ]
+
+
+def concrete(route: str) -> str:
+    url = re.sub(r"<(\w+):\w+>", lambda m: SAMPLES[m.group(1)], route)
+    return "/api/v1/" + url
+
+
+def methods_of(callback: Any) -> list[str]:
+    view_class = callback.cls
+    return [m for m in view_class.http_method_names if m != "options" and hasattr(view_class, m)]
+
+
+ROUTES = api_routes()
+PRIVATE = [(r, cb) for r, cb in ROUTES if r not in PUBLIC_ROUTES]
+PUBLIC = [(r, cb) for r, cb in ROUTES if r in PUBLIC_ROUTES]
+
+
+def test_o_resolver_encontrou_rotas():
+    assert len(ROUTES) >= 8
+    assert PRIVATE
+
+
+def test_toda_rota_publica_da_allowlist_existe():
+    found = {r for r, _ in ROUTES}
+    assert found >= PUBLIC_ROUTES, f"allowlist com rota inexistente: {PUBLIC_ROUTES - found}"
+
+
+@pytest.mark.parametrize(("route", "callback"), PRIVATE, ids=[r for r, _ in PRIVATE])
+def test_rota_privada_sem_token_da_401(api_client, route, callback):
+    methods = methods_of(callback)
+    assert methods, f"{route} sem handlers"
+    for method in methods:
+        response = getattr(api_client, method)(concrete(route), {}, format="json")
+        assert response.status_code == 401, f"{method.upper()} {route}"
+        assert response.json() == {"ok": False, "message": MESSAGE}
+
+
+@pytest.mark.parametrize(("route", "callback"), PRIVATE, ids=[r for r, _ in PRIVATE])
+def test_rota_privada_exige_permissao_de_dono_de_loja(route, callback):
+    permissions = callback.cls.permission_classes
+    assert StoreOwnerPermission in permissions, f"{route} sem StoreOwnerPermission"
+
+
+@pytest.mark.parametrize(("route", "callback"), PUBLIC, ids=[r for r, _ in PUBLIC])
+def test_rota_publica_nao_exige_token(api_client, route, callback):
+    for method in methods_of(callback):
+        assert method in READ_METHODS, f"{route}: rota publica com {method}"
+        response = getattr(api_client, method)(concrete(route))
+        assert response.status_code in (200, 404), f"{method.upper()} {route}"

@@ -1,12 +1,14 @@
 """URLconf so de testes: views que exercitam envelope e exception handler."""
 
 from django.urls import path
-from rest_framework import serializers, status
+from rest_framework import generics, serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.exceptions import DomainError
+from apps.core.mixins import StoreScopedMixin
+from apps.stores.models import DeliveryCity, DeliveryNeighborhood
 
 
 class PublicOkView(APIView):
@@ -66,6 +68,34 @@ class BoomView(APIView):
         raise RuntimeError("boom")
 
 
+class CitySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DeliveryCity
+        fields = ["id", "name"]
+
+
+class ScopedCityView(StoreScopedMixin, generics.RetrieveUpdateAPIView):
+    """Exercita StoreScopedMixin (filtro direto por `store`)."""
+
+    queryset = DeliveryCity.objects.all()
+    serializer_class = CitySerializer
+
+
+class NeighborhoodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DeliveryNeighborhood
+        fields = ["id", "name"]
+
+
+class ScopedNeighborhoodListView(StoreScopedMixin, generics.ListAPIView):
+    """Exercita StoreScopedMixin com `store_field` aninhado."""
+
+    store_field = "city__store"
+    queryset = DeliveryNeighborhood.objects.order_by("id")
+    serializer_class = NeighborhoodSerializer
+    pagination_class = None
+
+
 handler400 = "apps.core.views.bad_request"
 handler403 = "apps.core.views.permission_denied"
 handler404 = "apps.core.views.not_found"
@@ -77,4 +107,6 @@ urlpatterns = [
     path("t/domain", DomainErrorView.as_view()),
     path("t/protected", ProtectedView.as_view()),
     path("t/boom", BoomView.as_view()),
+    path("t/cities/<int:pk>", ScopedCityView.as_view()),
+    path("t/neighborhoods", ScopedNeighborhoodListView.as_view()),
 ]

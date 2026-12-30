@@ -73,7 +73,7 @@ def test_settings_copias_1_a_10(copies, ok):
 def test_settings_defaults_e_um_para_um():
     settings_row = StoreSettingsFactory()
     assert settings_row.pk == settings_row.store_id
-    assert settings_row.orders_sound_id == StoreSettings.SoundId.VITORIA_SUAVE
+    assert settings_row.orders_sound_id == StoreSettings.SoundId.DINHEIRO_RECEBIDO
     assert settings_row.printer_paper_width == "80mm"
     assert settings_row.payment_methods == {}
     assert settings_row.store.settings == settings_row

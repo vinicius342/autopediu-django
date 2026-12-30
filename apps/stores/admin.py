@@ -1,4 +1,7 @@
+from typing import Any
+
 from django.contrib import admin
+from django.http import HttpRequest
 
 from .models import (
     DeliveryCity,
@@ -8,6 +11,7 @@ from .models import (
     Store,
     StoreSettings,
 )
+from .services.profile import generate_public_slug
 
 
 @admin.register(Store)
@@ -15,6 +19,12 @@ class StoreAdmin(admin.ModelAdmin):
     list_display = ("restaurant_name", "public_slug", "owner", "created_at")
     search_fields = ("restaurant_name", "public_slug", "owner__email")
     readonly_fields = ("public_slug",)
+
+    def save_model(self, request: HttpRequest, obj: Store, form: Any, change: bool) -> None:
+        # O slug e somente leitura no admin: na criacao ele e gerado (nunca fica vazio).
+        if not change and not obj.public_slug:
+            obj.public_slug = generate_public_slug(obj.restaurant_name, obj.id)
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(OpeningHour)
