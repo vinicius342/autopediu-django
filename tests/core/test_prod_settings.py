@@ -1,0 +1,88 @@
+"""Importa config.settings.prod num subprocesso com ambiente isolado (sem herdar o do pytest)."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET = "s" * 40
+JWT = "j" * 40
+
+VALID_ENV = {
+    "DJANGO_SECRET_KEY": SECRET,
+    "JWT_SIGNING_KEY": JWT,
+    "ADMIN_URL": "painel-x7/",
+    "DJANGO_ALLOWED_HOSTS": "api.example.com",
+    "DATABASE_URL": "sqlite:///:memory:",
+}
+
+PROGRAM = (
+    "import json;"
+    "from config.settings import prod as p;"
+    "print(json.dumps({'hosts': p.ALLOWED_HOSTS, 'admin': p.ADMIN_URL, 'debug': p.DEBUG,"
+    " 'hasher': p.PASSWORD_HASHERS[0], 'ssl': p.SECURE_SSL_REDIRECT,"
+    " 'exempt': p.SECURE_REDIRECT_EXEMPT, 'hashers': p.PASSWORD_HASHERS}))"
+)
+
+
+def run_prod(**overrides: str) -> subprocess.CompletedProcess[str]:
+    env = {"PYTHONPATH": str(ROOT), **VALID_ENV, **overrides}
+    return subprocess.run(  # noqa: S603
+        [sys.executable, "-c", PROGRAM],
+        env=env,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_prod_valido():
+    result = run_prod()
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["debug"] is False
+    assert data["admin"] == "painel-x7/"
+    assert data["ssl"] is True
+    assert data["exempt"] == [r"^healthz"]
+    assert "healthcheck.railway.app" in data["hosts"]
+    assert data["hasher"] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+    assert not any("SHA1" in h for h in data["hashers"])
+
+
+@pytest.mark.parametrize(
+    ("overrides", "fragmento"),
+    [
+        ({"DJANGO_SECRET_KEY": "curta"}, "DJANGO_SECRET_KEY deve ter pelo menos 32"),
+        ({"JWT_SIGNING_KEY": "curta"}, "JWT_SIGNING_KEY deve ter pelo menos 32"),
+        ({"DJANGO_SECRET_KEY": "dev-only-" + "x" * 40}, "valor de dev/test/build"),
+        ({"JWT_SIGNING_KEY": "test-only-" + "x" * 40}, "valor de dev/test/build"),
+        ({"DJANGO_SECRET_KEY": "build-only-" + "x" * 40}, "valor de dev/test/build"),
+        ({"JWT_SIGNING_KEY": SECRET}, "distintos"),
+        ({"DJANGO_ALLOWED_HOSTS": "*"}, "'*'"),
+        ({"DJANGO_ALLOWED_HOSTS": "api.example.com,*"}, "'*'"),
+        ({"DJANGO_ALLOWED_HOSTS": ""}, "obrigatorio"),
+    ],
+)
+def test_prod_invalido(overrides, fragmento):
+    result = run_prod(**overrides)
+    assert result.returncode != 0
+    assert "ImproperlyConfigured" in result.stderr
+    assert fragmento in result.stderr
+
+
+@pytest.mark.parametrize("ausente", ["DJANGO_SECRET_KEY", "JWT_SIGNING_KEY", "ADMIN_URL"])
+def test_prod_exige_variaveis(ausente):
+    env = {"PYTHONPATH": str(ROOT), **{k: v for k, v in VALID_ENV.items() if k != ausente}}
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", PROGRAM],
+        env=env,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
