@@ -31,11 +31,16 @@ MAX_OPTIONS_PER_COMPLEMENT = 50
 MAX_OPTION_QUANTITY = 99
 DEFAULT_MAX = 99
 
-# Decimal ASCII como o `Number()` do JS (sem hex/binario). re.ASCII: `\d` nao casa digitos
-# Unicode (que o `float()` do Python aceitaria). "Infinity" e tratado a parte.
+# Decimal ASCII como o `Number()` do JS. DIVERGE do JS de proposito: hex/binario/octal
+# ("0x10", "0b1", "0o7") sao rejeitados (o `Number()` os aceita). re.ASCII: `\d` nao casa
+# digitos Unicode (que o `float()` do Python aceitaria). "Infinity" e tratado a parte.
 _NUMERIC_STRING = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
 _INFINITY_STRING = re.compile(r"([+-]?)Infinity", re.ASCII)
-_JS_SPACE = " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"
+# WhiteSpace + LineTerminator do ECMAScript (o que o `trim()`/`Number()` do JS descarta).
+_JS_SPACE = (
+    " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008"
+    "\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
 
 
 class ComplementSelectionError(ValueError):

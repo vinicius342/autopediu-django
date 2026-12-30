@@ -23,6 +23,7 @@ from .complement_serializers import (
     ComplementInputSerializer,
     ComplementSerializer,
     ComplementWriteDocSerializer,
+    PublicComplementSerializer,
 )
 
 FILTER_PARAMS = [
@@ -163,7 +164,7 @@ class PublicComplementListView(PublicView):
             "pizzaId (sem filtro ou com mais de um: 400). Inclui opções e vínculos."
         ),
         parameters=FILTER_PARAMS,
-        responses=ComplementSerializer(many=True),
+        responses=PublicComplementSerializer(many=True),
     )
     def get(self, request: Request, store_id: uuid.UUID) -> Response:
         store = get_object_or_404(Store, pk=store_id)
@@ -173,4 +174,4 @@ class PublicComplementListView(PublicView):
                 "Informe exatamente um filtro: productId, categoryId ou pizzaId."
             )
         queryset = complement_selectors.store_complements(store.pk, **filters)
-        return Response(ComplementSerializer(queryset, many=True).data)
+        return Response(PublicComplementSerializer(queryset, many=True).data)

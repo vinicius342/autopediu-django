@@ -340,3 +340,144 @@ def test_quantidade_string_como_number_do_js():
     assert _number("Infinity") == math.inf
     assert _number("-Infinity") == -math.inf
     assert _number("1e999") == math.inf
+
+
+# --- Revisao 2: corrida de vinculo, espacos JS, campos estritos da loja ---------------------------
+
+
+def _delete_in_other_connection(pizza, started):
+    def run():
+        try:
+            pizza_service.delete_pizza(pizza)
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=run)
+    started.append(thread)
+    thread.start()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("op", ["create", "update"])
+def test_alvo_de_vinculo_apagado_em_paralelo_nunca_500(store, auth_client, monkeypatch, op):
+    import time
+
+    pizza = PizzaFactory(store=store)
+    comp = ComplementFactory(store=store)
+    threads: list[threading.Thread] = []
+    original = complement_service._resolve_links
+
+    def resolve_then_race(store_id, data):
+        links = original(store_id, data)
+        _delete_in_other_connection(pizza, threads)  # bloqueia no lock do alvo
+        time.sleep(0.3)
+        return links
+
+    monkeypatch.setattr(complement_service, "_resolve_links", resolve_then_race)
+    body = {"name": "X", "linkedPizzaIds": [str(pizza.id)]}
+    if op == "create":
+        r = auth_client.post(URL, body, format="json")
+        assert r.status_code == 201, r.content[:200]
+    else:
+        r = auth_client.patch(f"{URL}/{comp.id}", body, format="json")
+        assert r.status_code == 200, r.content[:200]
+    for thread in threads:
+        thread.join()
+    # o delete concluiu apos o commit e levou o vinculo junto
+    assert not Pizza.objects.filter(pk=pizza.pk).exists()
+    assert not Complement.objects.get(name="X").pizzas.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("op", ["create", "update"])
+def test_fk_violada_no_commit_vira_400(store, auth_client, monkeypatch, op):
+    """Rede de seguranca: se o alvo sumir apos a leitura, a violacao de FK vira 400."""
+    pizza = PizzaFactory(store=store)
+    comp = ComplementFactory(store=store)
+    original = complement_service._persist
+
+    def persist_after_delete(complement, data, options, links):
+        original(complement, data, options, links)
+        Pizza.objects.filter(pk=pizza.pk)._raw_delete(
+            using="default"
+        )  # sem cascata (simula corrida)
+
+    monkeypatch.setattr(complement_service, "_persist", persist_after_delete)
+    body = {"name": "X", "linkedPizzaIds": [str(pizza.id)]}
+    if op == "create":
+        r = auth_client.post(URL, body, format="json")
+    else:
+        r = auth_client.patch(f"{URL}/{comp.id}", body, format="json")
+    assert (r.status_code, r.json()["code"]) == (400, "COMPLEMENT_INVALID")
+
+
+def test_js_whitespace_completo_na_quantidade():
+    for space in ("\u1680", "\u2000", "\u200a", "\u202f", "\u205f", "\u3000", "\u00a0", "\ufeff"):
+        assert _number(f"{space}3{space}") == 3, repr(space)
+    assert math.isnan(_number("3\u200b"))  # zero-width space NAO e espaco para o JS
+    for text in ("0x10", "0b1", "0o7"):  # diverge do JS de proposito
+        assert math.isnan(_number(text))
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/v1/store", {"restaurantName": 5}),
+        ("/api/v1/store", {"restaurantName": "x", "phone": 11999}),
+        ("/api/v1/store/settings", {"printerCopies": "5"}),
+        ("/api/v1/store/settings", {"printerCopies": 5.0}),
+        ("/api/v1/store/settings", {"printerCopies": True}),
+        ("/api/v1/store/settings", {"ordersSoundEnabled": "true"}),
+        ("/api/v1/store/settings", {"paymentMethods": {"pix": {"enabled": 1}}}),
+        ("/api/v1/store/settings", {"paymentMethods": {"card": {"adjustment": {"value": "5"}}}}),
+        (
+            "/api/v1/store/delivery-area",
+            {
+                "deliveryCities": [
+                    {
+                        "city": "C",
+                        "neighborhoods": [
+                            {"name": "B", "deliveryTimeInMinutes": "30", "deliveryFee": 100}
+                        ],
+                    }
+                ]
+            },
+        ),
+        (
+            "/api/v1/store/delivery-area",
+            {
+                "deliveryCities": [
+                    {
+                        "city": "C",
+                        "neighborhoods": [
+                            {"name": "B", "deliveryTimeInMinutes": 30, "deliveryFee": 5.0}
+                        ],
+                    }
+                ]
+            },
+        ),
+        (
+            "/api/v1/store/delivery-area",
+            {"deliveryCities": [{"city": 7, "neighborhoods": []}]},
+        ),
+        (
+            "/api/v1/store/opening-hours",
+            {"openingHours": [{"dayOfWeek": "1", "startTime": "10:00", "endTime": "11:00"}]},
+        ),
+    ],
+)
+def test_loja_nao_coage_tipos(auth_client, path, body):
+    r = auth_client.put(path, body, format="json")
+    assert r.status_code == 400, (body, r.content[:200])
+    assert r.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_loja_aceita_tipos_corretos(auth_client):
+    r = auth_client.put("/api/v1/store/settings", {"printerCopies": 3}, format="json")
+    assert r.status_code == 200
+    r = auth_client.put(
+        "/api/v1/store/settings",
+        {"paymentMethods": {"card": {"adjustment": {"value": 2.5}}}},
+        format="json",
+    )
+    assert r.status_code == 200

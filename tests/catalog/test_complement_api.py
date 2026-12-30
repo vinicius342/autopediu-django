@@ -387,3 +387,12 @@ def test_publico_ignora_token_e_tem_throttle(api_client, store):
     finally:
         AnonRateThrottle.THROTTLE_RATES = {**AnonRateThrottle.THROTTLE_RATES, "anon": "120/min"}
     assert codes[-1] == 429
+
+
+def test_publico_nao_expoe_datas_de_controle(api_client, store):
+    product = ProductFactory(store=store, category=CategoryFactory(store=store))
+    ComplementFactory(store=store).products.add(product)
+    r = api_client.get(PUBLIC.format(store.id), {"productId": str(product.id)})
+    (item,) = r.json()["data"]
+    assert "createdAt" not in item and "updatedAt" not in item
+    assert {"options", "linkedProductIds", "linkedPizzaIds", "linkedCategoryIds"} <= set(item)

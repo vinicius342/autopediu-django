@@ -11,6 +11,7 @@ Decisoes:
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable
 from typing import Any
@@ -65,7 +66,12 @@ def _resolve_links(store_id: uuid.UUID, data: dict[str, Any]) -> dict[str, list[
         ids = list(dict.fromkeys(data[field]))
         if len(ids) > MAX_LINKS:
             raise ComplementInvalidError(f"Envie no máximo {MAX_LINKS} vínculos por tipo.")
-        targets = list(model.objects.filter(store_id=store_id, pk__in=ids)) if ids else []
+        # FOR NO KEY UPDATE: um DELETE concorrente do alvo espera esta transacao terminar.
+        targets = (
+            list(model.objects.select_for_update(no_key=True).filter(store_id=store_id, pk__in=ids))
+            if ids
+            else []
+        )
         if len(targets) != len(ids):
             raise ComplementInvalidError(_LINK_ERROR)
         resolved[relation] = targets
@@ -120,6 +126,8 @@ def _integrity_to_domain(exc: IntegrityError, options: list[OptionData] | None) 
         name = find_duplicate_option_name([o.name for o in options or []])
         message = duplicate_message(name) if name else DUPLICATE_FALLBACK
         return ComplementInvalidError(message)
+    if re.search(r"catalog_complement_(pizzas|products|categories)", text):
+        return ComplementInvalidError(_LINK_ERROR)  # alvo apagado entre a leitura e o commit
     if "ck_complement_min_lte_max" in text:
         return ComplementInvalidError(_RANGE_ERROR)
     return exc

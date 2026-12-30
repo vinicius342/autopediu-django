@@ -30,8 +30,10 @@ from tests.factories import (
 )
 
 URL = "/api/v1/public/stores/{}/menu"
-# Constante, independente do volume: ~18 do menu + as do throttle (cache em banco nos testes).
-MAX_QUERIES = 26
+# Constante, independente do volume. Real: 18 do menu (com cidades) + folga de 2. As queries do
+# throttle (cache em banco nos testes) sao descontadas.
+MAX_QUERIES = 20
+THROTTLE_MARKERS = ("django_cache_table", "SAVEPOINT")
 
 
 def menu(client, store):
@@ -250,6 +252,14 @@ def test_throttle_anonimo(api_client, store, settings):
     assert codes == [200, 200, 429]
 
 
+def menu_queries(client, store):
+    with CaptureQueriesContext(connection) as ctx:
+        assert menu(client, store).status_code == 200
+    return [
+        q["sql"] for q in ctx.captured_queries if not any(m in q["sql"] for m in THROTTLE_MARKERS)
+    ]
+
+
 def test_n_mais_1_numero_constante_de_queries(api_client, db):
     small = StoreFactory()
     populate(small, products=1, pizzas=1, sizes=1, flavors=1, complements=1)
@@ -260,14 +270,9 @@ def test_n_mais_1_numero_constante_de_queries(api_client, db):
     for _ in range(20):
         DeliveryNeighborhoodFactory(city=city)
 
-    def run(store):
-        with CaptureQueriesContext(connection) as ctx:
-            r = menu(api_client, store)
-        assert r.status_code == 200
-        return len(ctx), r.json()["data"]
-
-    n_small, _ = run(small)
-    n_big, data = run(big)
+    n_small = len(menu_queries(api_client, small))
+    n_big = len(menu_queries(api_client, big))
+    data = menu(api_client, big).json()["data"]
     assert n_big == n_small <= MAX_QUERIES, (n_small, n_big)
     assert len(data["products"]) == 30 and len(data["pizzas"]) == 5
     assert all(len(p["sizes"]) == 4 and len(p["flavors"]) == 10 for p in data["pizzas"])
@@ -275,7 +280,22 @@ def test_n_mais_1_numero_constante_de_queries(api_client, db):
     assert len(data["complements"]) == 10
 
 
-def test_limite_de_queries_do_menu(api_client, store, django_assert_max_num_queries):
+def test_limite_de_queries_do_menu(api_client, store):
     populate(store, products=30, pizzas=5, sizes=4, flavors=10, complements=10)
-    with django_assert_max_num_queries(MAX_QUERIES):
-        assert menu(api_client, store).status_code == 200
+    DeliveryNeighborhoodFactory(city=DeliveryCityFactory(store=store))
+    assert len(menu_queries(api_client, store)) <= MAX_QUERIES
+
+
+def test_vinculo_cruzado_gravado_no_banco_nao_aparece_no_menu(api_client, store, other_store):
+    _, _, _, (comp,) = populate(store)
+    foreign_category, (foreign_product,), (foreign_pizza,), _ = populate(other_store)
+    # Vinculo cruzado inserido direto (a API nunca permite): o menu nao pode vaza-lo.
+    comp.categories.add(foreign_category)
+    comp.products.add(foreign_product)
+    comp.pizzas.add(foreign_pizza)
+    raw = menu(api_client, store).content.decode()
+    for foreign in (foreign_category, foreign_product, foreign_pizza):
+        assert str(foreign.id) not in raw
+    (cp,) = json.loads(raw)["data"]["complements"]
+    assert len(cp["linkedCategoryIds"]) == len(cp["linkedProductIds"]) == 1
+    assert len(cp["linkedPizzaIds"]) == 1

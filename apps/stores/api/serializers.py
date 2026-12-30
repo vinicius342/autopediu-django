@@ -7,6 +7,12 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.billing.selectors import is_store_blocked
+from apps.core.fields import (
+    StrictBooleanField,
+    StrictCharField,
+    StrictFloatField,
+    StrictIntegerField,
+)
 from apps.core.text import normalize_key
 from apps.stores.models import (
     DeliveryCity,
@@ -34,7 +40,7 @@ def _hhmm(**kwargs: Any) -> serializers.TimeField:
 
 
 class OpeningHourSerializer(serializers.ModelSerializer[OpeningHour]):
-    day_of_week = serializers.IntegerField(min_value=0, max_value=6)
+    day_of_week = StrictIntegerField(min_value=0, max_value=6)
     start_time = _hhmm()
     end_time = _hhmm()
 
@@ -88,11 +94,11 @@ class ClosedForTodaySerializer(serializers.Serializer[Any]):
 class StoreProfileInputSerializer(serializers.Serializer[Any]):
     """Whitelist do PUT /store: `public_slug`, `billing_blocked`, datas etc. sao ignorados."""
 
-    restaurant_name = serializers.CharField(max_length=120)
+    restaurant_name = StrictCharField(max_length=120)
     logo_url = serializers.URLField(max_length=500, required=False, allow_blank=True)
-    description = serializers.CharField(max_length=2000, required=False, allow_blank=True)
-    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
-    address = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    description = StrictCharField(max_length=2000, required=False, allow_blank=True)
+    phone = StrictCharField(max_length=30, required=False, allow_blank=True)
+    address = StrictCharField(max_length=255, required=False, allow_blank=True)
     # ausente = mantem; null = limpa; {resumeAt} = fecha ate la (D11)
     closed_for_today = ClosedForTodaySerializer(required=False, allow_null=True)
 
@@ -149,14 +155,14 @@ class PublicStoreSerializer(StoreProfileSerializer):
 
 
 class PaymentAdjustmentSerializer(serializers.Serializer[Any]):
-    enabled = serializers.BooleanField(required=False)
+    enabled = StrictBooleanField(required=False)
     type = serializers.ChoiceField(choices=["surcharge", "discount"], required=False)
     value_type = serializers.ChoiceField(choices=["percentage", "fixed"], required=False)
-    value = serializers.FloatField(required=False, min_value=0, max_value=1_000_000_000)
+    value = StrictFloatField(required=False, min_value=0, max_value=1_000_000_000)
 
 
 class SimpleMethodSerializer(serializers.Serializer[Any]):
-    enabled = serializers.BooleanField(required=False)
+    enabled = StrictBooleanField(required=False)
 
 
 class CardMethodSerializer(SimpleMethodSerializer):
@@ -164,11 +170,11 @@ class CardMethodSerializer(SimpleMethodSerializer):
 
 
 class PixDataSerializer(serializers.Serializer[Any]):
-    name = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    name = StrictCharField(max_length=120, required=False, allow_blank=True)
     key_type = serializers.ChoiceField(
         choices=["cpf", "cnpj", "phone", "email", "random"], required=False
     )
-    key = serializers.CharField(max_length=140, required=False, allow_blank=True)
+    key = StrictCharField(max_length=140, required=False, allow_blank=True)
 
 
 class PixMethodSerializer(SimpleMethodSerializer):
@@ -184,7 +190,7 @@ class PaymentMethodsSerializer(serializers.Serializer[Any]):
 
 
 class StoreSettingsInputSerializer(serializers.Serializer[Any]):
-    orders_sound_enabled = serializers.BooleanField(required=False)
+    orders_sound_enabled = StrictBooleanField(required=False)
     orders_sound_id = serializers.ChoiceField(choices=StoreSettings.SoundId.choices, required=False)
     printer_paper_width = serializers.ChoiceField(
         choices=StoreSettings.PaperWidth.choices, required=False
@@ -192,7 +198,7 @@ class StoreSettingsInputSerializer(serializers.Serializer[Any]):
     printer_font_size = serializers.ChoiceField(
         choices=StoreSettings.FontSize.choices, required=False
     )
-    printer_copies = serializers.IntegerField(min_value=1, max_value=10, required=False)
+    printer_copies = StrictIntegerField(min_value=1, max_value=10, required=False)
     payment_methods = PaymentMethodsSerializer(required=False)
 
 
@@ -227,11 +233,11 @@ class PublicStoreSettingsSerializer(serializers.ModelSerializer[StoreSettings]):
 
 
 class DeliveryNeighborhoodSerializer(serializers.ModelSerializer[DeliveryNeighborhood]):
-    name = serializers.CharField(max_length=100)
-    delivery_time_in_minutes = serializers.IntegerField(
+    name = StrictCharField(max_length=100)
+    delivery_time_in_minutes = StrictIntegerField(
         source="delivery_time_minutes", min_value=0, max_value=MAX_DELIVERY_MINUTES
     )
-    delivery_fee = serializers.IntegerField(
+    delivery_fee = StrictIntegerField(
         source="delivery_fee_cents", min_value=0, max_value=MAX_DELIVERY_FEE_CENTS
     )
 
@@ -254,7 +260,7 @@ def _reject_duplicate_names(names: list[str], what: str) -> None:
 
 
 class DeliveryCitySerializer(serializers.ModelSerializer[DeliveryCity]):
-    city = serializers.CharField(source="name", max_length=100)
+    city = StrictCharField(source="name", max_length=100)
     neighborhoods = DeliveryNeighborhoodSerializer(many=True, allow_empty=True)
 
     class Meta:

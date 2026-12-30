@@ -85,9 +85,11 @@ Legenda: `[ ]` pendente · `[x]` concluido
   entre minúscula/dígito e maiúscula: `pricesBySizeId` mantém o `replace("_", "")` como rede de segurança.
   Qualquer campo futuro com dígito no nome deve ser declarado sem `_` antes do número.
 - [ ] Upload de imagem (`imageUrl` aceita só URL http/https hoje).
-- [x] `GET /public/stores/{storeId}/menu` agregado (catalog; 18 queries fixas + throttle). Devolve itens com
-  `available=false` (o cliente filtra, como nas rotas públicas avulsas) e complementos sem datas. A rota pública
-  `.../complements` ainda devolve `createdAt/updatedAt`; avaliar trocar para o serializer público do menu.
+- [x] `GET /public/stores/{storeId}/menu` agregado (catalog). Devolve itens com `available=false` (o cliente
+  filtra, como nas rotas públicas avulsas). Queries: 17 fixas (18 se a loja tem cidades de entrega, pois os
+  bairros são uma query extra), fora as do throttle; NÃO variam com o volume de produtos/pizzas/complementos.
+  Os vínculos de complemento só carregam alvos da mesma loja. `GET /public/stores/{id}/complements` também usa
+  o serializer público (sem `createdAt/updatedAt`).
 - [ ] `/menu`: sem cache HTTP (ETag/`Cache-Control`); avaliar quando o tráfego do autoatendimento crescer.
 - [ ] Sem paginação nas listas do painel e públicas (comportamento atual); limitar se o catálogo crescer.
 - [ ] PATCH com corpo sem nenhum campo válido responde 400 ("Nenhum campo válido para atualizar.").
@@ -116,8 +118,18 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Integracao F3 (cache por item): `price_complements` faz uma consulta de complementos aplicaveis por item.
   O service de pedido deve chamar `precheck_complements(raw)` (publico, sem banco) para TODOS os itens antes de
   qualquer leitura e carregar os complementos em lote (um cache por pedido, como o `createDocLoader` do TS).
-- [ ] `_number` (quantidade como string) segue o `Number()` do JS para decimais, notacao cientifica e
-  `"Infinity"`; hexadecimal (`"0x10"`, aceito pelo `Number()` do JS) e digitos nao-ASCII sao rejeitados
-  de proposito (tratados como nao numericos).
+- [ ] `_number` (quantidade como string) segue o `Number()` do JS para decimais, notacao cientifica,
+  `"Infinity"` e os espacos do ECMAScript; DIVERGE de proposito em hexadecimal/binario/octal (`"0x10"`,
+  `"0b1"`, `"0o7"`, aceitos pelo `Number()`) e digitos nao-ASCII, tratados como nao numericos (o item e
+  ignorado como nao selecionado). Se o front legado depender disso, alinhar.
 - [ ] Corrida residual: `unlink_*` concorrente com PATCH do mesmo complemento nao e serializada (o efeito e o
   mesmo de qualquer ordem). DELETE de complemento durante PATCH: o PATCH recebe 404.
+- [ ] Front (F5): `DELETE` de recurso ja apagado (categoria, produto, pizza, tamanho, sabor, complemento) pode
+  responder 404 (ex.: dois cliques ou duas abas); o front deve tratar 404 no DELETE como sucesso. Os
+  `unlink_*` e `delete_category`/`delete_pizza` ja sao idempotentes (200 true).
+- [ ] Concorrencia `delete_pizza` x `create_size`/`create_flavor` (ambos travam a pizza) ainda sem teste
+  proprio; so ha teste de `delete_pizza` x vinculo de complemento (nova tentativa na violacao de FK).
+  `delete_product`/`delete_category`/`delete_size`/`delete_flavor` NAO tem a nova tentativa: um vinculo de
+  complemento criado durante o delete pode dar 500 raro. Replicar o padrao de `delete_pizza` se importar.
+- [ ] Serializers da loja (`apps/stores/api/serializers.py`) agora sao estritos (sem coercao: `"5"`, `5.0` e
+  `true` dao 400 em campos numericos/texto/booleanos); `logoUrl` (URLField) e datas seguem com o parse padrao.

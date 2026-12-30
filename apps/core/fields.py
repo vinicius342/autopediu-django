@@ -18,6 +18,15 @@ class StrictIntegerField(serializers.IntegerField):
         return super().to_internal_value(data)
 
 
+class StrictFloatField(serializers.FloatField):
+    """So numero JSON (int ou float): "1.5" e true sao rejeitados."""
+
+    def to_internal_value(self, data: Any) -> float:
+        if isinstance(data, bool) or not isinstance(data, int | float):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
 class StrictCharField(serializers.CharField):
     """So string JSON: numero e bool sao rejeitados, assim como NUL e surrogate solto (que o
     Postgres nao grava)."""
