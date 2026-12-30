@@ -5,4 +5,5 @@ from django.urls import URLPattern, URLResolver, include, path
 urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("apps.stores.api.urls")),
     path("", include("apps.catalog.api.catalog_urls")),
+    path("", include("apps.catalog.api.complement_urls")),
 ]

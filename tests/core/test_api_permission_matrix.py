@@ -21,6 +21,7 @@ PUBLIC_ROUTES = {
     "public/stores/<uuid:store_id>/pizzas",
     "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/sizes",
     "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/flavors",
+    "public/stores/<uuid:store_id>/complements",
 }
 
 SAMPLES = {"uuid": str(uuid.uuid4()), "slug": "qualquer", "int": "1", "str": "x"}
