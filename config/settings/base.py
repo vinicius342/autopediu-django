@@ -35,6 +35,12 @@ INSTALLED_APPS = [
     # apps do projeto
     "apps.core",
     "apps.accounts",
+    "apps.stores",
+    "apps.catalog",
+    "apps.customers",
+    "apps.orders",
+    "apps.billing",
+    "apps.payments",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

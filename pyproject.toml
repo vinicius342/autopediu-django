@@ -80,3 +80,8 @@ django_settings_module = "config.settings.test"
 [[tool.mypy.overrides]]
 module = ["rest_framework_simplejwt.*", "djangorestframework_camel_case.*", "environ.*", "pythonjsonlogger.*"]
 ignore_missing_imports = true
+
+# factory_boy nao tipa o retorno de `Factory()` (vira o proprio Factory para o mypy).
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disable_error_code = ["attr-defined", "misc", "assignment", "arg-type"]
