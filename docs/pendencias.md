@@ -72,3 +72,23 @@ Legenda: `[ ]` pendente · `[x]` concluido
 ## Documentacao
 
 - [ ] Estrutura `docs/adr` e `docs/api.md`; README de portfolio (diagrama, decisoes, demo).
+
+## Complementos
+
+- [ ] Update com `options` apaga e recria todas as opcoes (preserva os `id` enviados que ja eram do
+  complemento; id desconhecido ou de outro complemento e ignorado e gera id novo). Se o front precisar
+  de edicao parcial de opcao individual, avaliar `PATCH /complements/{id}/options/{optionId}`.
+- [ ] Nomes de opcao sao gravados sem espacos nas pontas (o legado gravava o texto cru); a chave
+  de unicidade continua NFC+strip+lower.
+- [ ] Rota publica `GET /public/stores/{id}/complements` mantem o comportamento legado: devolve tambem
+  complementos com `available=false` (o pedido rejeita depois). Avaliar filtrar so disponiveis (afeta o front).
+- [ ] Rota publica exige EXATAMENTE um filtro (productId, categoryId ou pizzaId); o front que hoje une
+  produto+categoria faz duas chamadas. Avaliar um filtro combinado `productId`+`categoryId` (uniao) ou usar `/menu`.
+- [ ] Rotas de `DELETE .../categories/{id}` e `.../pizzas/{id}` respondem 204 (sem corpo) e sao
+  idempotentes; o front legado esperava `true`.
+- [ ] Limites escolhidos (nao vindos da spec): 50 opcoes, 200 vinculos por tipo, nome 120, descricao 2000,
+  preco de opcao <= 10.000.000 centavos, min/max 0..999.
+- [ ] Integracao F3: `apps.catalog.services.complement_rules.price_complements` levanta
+  `ComplementSelectionError` (mensagem pronta para o cliente); o service de pedido traduz para 400 ORDER_INVALID.
+  O porte de `PRICE_CHANGED`/fingerprint de complementos fica na F3.
+- [ ] Vinculo M2M de outra loja e validado no service (400 `COMPLEMENT_INVALID`); nao ha FK composta no banco.

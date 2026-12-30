@@ -16,6 +16,7 @@ PUBLIC_ROUTES = {
     "public/stores/by-slug/<slug:slug>",
     "public/stores/<uuid:store_id>/settings",
     "public/stores/<uuid:store_id>/delivery-area",
+    "public/stores/<uuid:store_id>/complements",
 }
 
 SAMPLES = {"uuid": str(uuid.uuid4()), "slug": "qualquer", "int": "1", "str": "x"}
