@@ -186,6 +186,11 @@ REST_FRAMEWORK = {
     },
 }
 
+# Setting TOP-LEVEL lida pelo djangorestframework-camel-case (nao fica dentro de REST_FRAMEWORK).
+# Sem digito entre "_": `address1` fica `address1` (e UUID minusculo como chave de dict, em
+# `pricesBySizeId`, nao ganha `_` entre letra e numero).
+JSON_CAMEL_CASE = {"JSON_UNDERSCOREIZE": {"no_underscore_before_number": True}}
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "AutoPediu API",
     "DESCRIPTION": (

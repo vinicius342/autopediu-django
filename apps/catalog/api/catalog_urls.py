@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import catalog_views as v
+from . import menu_views
 
 urlpatterns = [
     path("categories", v.CategoryListCreateView.as_view(), name="category-list"),
@@ -45,5 +46,10 @@ urlpatterns = [
         "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/flavors",
         v.PublicPizzaFlavorListView.as_view(),
         name="public-pizza-flavors",
+    ),
+    path(
+        "public/stores/<uuid:store_id>/menu",
+        menu_views.PublicMenuView.as_view(),
+        name="public-store-menu",
     ),
 ]

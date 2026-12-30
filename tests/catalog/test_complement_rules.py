@@ -210,7 +210,7 @@ def test_complemento_indisponivel(world):
 def test_precheck_de_formato(world):
     rejects(world, "x", "Complementos inválidos.")
     rejects(world, {"a": 1}, "Complementos inválidos.")
-    rejects(world, [{"id": str(uuid.uuid4())}] * 21, "Complementos demais no item.")
+    rejects(world, [{"id": str(uuid.uuid4())}] * 21, "Complementos inválidos.")
     for bad_entry in (None, 5, "x", {}, {"id": 5}, {"id": "nao-uuid"}, {"id": None}):
         rejects(world, [bad_entry], "Complemento inválido.")
     rejects(

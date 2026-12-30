@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from django.db import IntegrityError, transaction
+from rest_framework.exceptions import NotFound
 
 from apps.catalog.models import Category, Complement, ComplementOption, Pizza, Product
 from apps.core.text import normalize_key
@@ -47,6 +48,7 @@ LINK_FIELDS = (
 _LINK_ERROR = "Algum vínculo informado não existe nesta loja."
 _RANGE_ERROR = "A quantidade mínima não pode ser maior que a máxima."
 _NAME_KEY_LENGTH = 120
+DUPLICATE_FALLBACK = "O complemento possui opções com o mesmo nome."
 
 
 def _check_range(minimum: int | None, maximum: int | None) -> None:
@@ -54,7 +56,7 @@ def _check_range(minimum: int | None, maximum: int | None) -> None:
         raise ComplementInvalidError(_RANGE_ERROR)
 
 
-def _resolve_links(store: Store, data: dict[str, Any]) -> dict[str, list[Any]]:
+def _resolve_links(store_id: uuid.UUID, data: dict[str, Any]) -> dict[str, list[Any]]:
     """Carrega os alvos dos vinculos enviados, exigindo que sejam todos da loja."""
     resolved: dict[str, list[Any]] = {}
     for field, relation, model in LINK_FIELDS:
@@ -63,7 +65,7 @@ def _resolve_links(store: Store, data: dict[str, Any]) -> dict[str, list[Any]]:
         ids = list(dict.fromkeys(data[field]))
         if len(ids) > MAX_LINKS:
             raise ComplementInvalidError(f"Envie no máximo {MAX_LINKS} vínculos por tipo.")
-        targets = list(model.objects.filter(store=store, pk__in=ids)) if ids else []
+        targets = list(model.objects.filter(store_id=store_id, pk__in=ids)) if ids else []
         if len(targets) != len(ids):
             raise ComplementInvalidError(_LINK_ERROR)
         resolved[relation] = targets
@@ -115,23 +117,29 @@ def _integrity_to_domain(exc: IntegrityError, options: list[OptionData] | None) 
     """Constraint do banco como garantia final (corrida entre requests)."""
     text = str(exc)
     if "uq_complement_option_name" in text:
-        name = find_duplicate_option_name([o.name for o in options or []]) or ""
-        return ComplementInvalidError(duplicate_message(name))
+        name = find_duplicate_option_name([o.name for o in options or []])
+        message = duplicate_message(name) if name else DUPLICATE_FALLBACK
+        return ComplementInvalidError(message)
     if "ck_complement_min_lte_max" in text:
         return ComplementInvalidError(_RANGE_ERROR)
     return exc
 
 
 def _write(
-    complement: Complement, data: dict[str, Any], store: Store, locked: bool = False
+    complement: Complement, data: dict[str, Any], store_id: uuid.UUID, locked: bool = False
 ) -> Complement:
     options = parse_options(data["options"]) if "options" in data else None
-    links = _resolve_links(store, data)
     try:
         with transaction.atomic():
             if locked:
-                # Serializa PATCH concorrentes do mesmo complemento.
-                Complement.objects.select_for_update().get(pk=complement.pk)
+                # Serializa PATCH concorrentes: a escrita parte da linha TRAVADA (valores
+                # atuais), nunca da copia lida antes do lock (evita lost update).
+                fresh = Complement.objects.select_for_update().filter(pk=complement.pk).first()
+                if fresh is None:  # apagado entre get_object e o lock
+                    raise NotFound
+                complement = fresh
+            # Vinculos resolvidos dentro da transacao: alvo apagado em paralelo vira 400.
+            links = _resolve_links(store_id, data)
             _persist(complement, data, options, links)
     except IntegrityError as exc:
         raise _integrity_to_domain(exc, options) from exc
@@ -139,16 +147,16 @@ def _write(
 
 
 def create_complement(store: Store, data: dict[str, Any]) -> Complement:
-    return _write(Complement(store=store), data, store)
+    return _write(Complement(store=store), data, store.pk)
 
 
 def update_complement(complement: Complement, data: dict[str, Any]) -> Complement:
     """`complement` ja deve ter sido carregado filtrando pela loja (get_object)."""
-    return _write(complement, data, complement.store, locked=True)
+    return _write(complement, data, complement.store_id, locked=True)
 
 
 def delete_complement(complement: Complement) -> None:
-    complement.delete()
+    complement.delete()  # ja apagado em paralelo: no-op (DELETE idempotente)
 
 
 def unlink_category(complement: Complement, category_id: uuid.UUID) -> None:

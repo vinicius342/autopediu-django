@@ -6,6 +6,7 @@ exception handler devolve `{ok: false, ...}`. Aqui o schema reflete isso.
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from typing import Any
 
@@ -65,10 +66,33 @@ def _wrap_success(response: dict[str, Any]) -> None:
     }
 
 
+_PATH_PARAM = re.compile(r"\{(\w+)\}")
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(part.capitalize() for part in rest)
+
+
+def _camelize_path_params(result: dict[str, Any]) -> None:
+    """`/pizzas/{pizza_id}` -> `/pizzas/{pizzaId}` (o contrato do front e camelCase)."""
+    paths: dict[str, Any] = {}
+    for path, item in result.get("paths", {}).items():
+        new_path = _PATH_PARAM.sub(lambda m: "{" + _camel(m.group(1)) + "}", path)
+        containers = [item, *(item[m] for m in HTTP_METHODS if m in item)]
+        for container in containers:
+            for parameter in container.get("parameters", []):
+                if parameter.get("in") == "path":
+                    parameter["name"] = _camel(parameter["name"])
+        paths[new_path] = item
+    result["paths"] = paths
+
+
 def envelope_postprocessing_hook(
     result: dict[str, Any], generator: Any, request: Any, public: bool
 ) -> dict[str, Any]:
     result.setdefault("components", {}).setdefault(SCHEMAS_KEY, {}).update(ERROR_COMPONENTS)
+    _camelize_path_params(result)
 
     for path, item in result.get("paths", {}).items():
         for method in HTTP_METHODS:
@@ -90,6 +114,11 @@ def envelope_postprocessing_hook(
                     "401", _error_response("Sessão inválida ou expirada.", SESSION_ERROR_REF)
                 )
                 responses.setdefault("403", _error_response("Conta sem loja.", ERROR_REF))
+            if any(p.get("in") == "query" for p in operation.get("parameters", [])):
+                responses.setdefault(
+                    "400",
+                    _error_response("Parâmetro de consulta malformado.", ERROR_REF),
+                )
             if "{" in path:
                 responses.setdefault("404", _error_response("Recurso não encontrado.", ERROR_REF))
             responses.setdefault("429", _error_response("Muitas requisições.", ERROR_REF))

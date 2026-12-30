@@ -76,12 +76,19 @@ Legenda: `[ ]` pendente · `[x]` concluido
 ## Catálogo
 
 - [ ] D7 (adiada): `pizzas.available` continua sem checagem no pedido; decidir antes da F3.
-- [ ] `DELETE` responde `{ok: true, data: true}` (sem `message` no topo, como prevê a seção 5): o
-  renderer do envelope não suporta campos extras no sucesso; ajuste no `core` se o front exigir.
-- [ ] Parser camelCase insere `_` entre letra e dígito nas CHAVES de dicts (`2f4ed37d-...` vira
-  `2f4ed_37d-...`). `pricesBySizeId` desfaz isso localmente; avaliar
-  `JSON_UNDERSCOREIZE = {"no_underscore_before_number": True}` global (impacto em outros campos).
-- [ ] Upload de imagem (`imageUrl` aceita só URL http/https hoje); `/public/stores/{id}/menu` agregado.
+- [x] Contrato único de `DELETE`/unlink (catálogo E complementos): `200 {ok: true, data: true}` (o front faz
+  `return true`), OpenAPI com `200` booleano. Sem `message` no topo, como prevê a seção 5: o renderer do
+  envelope não suporta campos extras no sucesso; ajuste no `core` se o front exigir.
+- [x] Parser camelCase: `JSON_CAMEL_CASE = {"JSON_UNDERSCOREIZE": {"no_underscore_before_number": True}}`
+  (setting top-level em `config/settings/base.py`) deixa de inserir `_` entre letra e dígito (`address1`
+  fica `address1`; UUID minúsculo como chave de dict não é alterado). UUID em MAIÚSCULAS ainda ganha `_`
+  entre minúscula/dígito e maiúscula: `pricesBySizeId` mantém o `replace("_", "")` como rede de segurança.
+  Qualquer campo futuro com dígito no nome deve ser declarado sem `_` antes do número.
+- [ ] Upload de imagem (`imageUrl` aceita só URL http/https hoje).
+- [x] `GET /public/stores/{storeId}/menu` agregado (catalog; 18 queries fixas + throttle). Devolve itens com
+  `available=false` (o cliente filtra, como nas rotas públicas avulsas) e complementos sem datas. A rota pública
+  `.../complements` ainda devolve `createdAt/updatedAt`; avaliar trocar para o serializer público do menu.
+- [ ] `/menu`: sem cache HTTP (ETag/`Cache-Control`); avaliar quando o tráfego do autoatendimento crescer.
 - [ ] Sem paginação nas listas do painel e públicas (comportamento atual); limitar se o catálogo crescer.
 - [ ] PATCH com corpo sem nenhum campo válido responde 400 ("Nenhum campo válido para atualizar.").
 - [ ] Categoria `"---"` (padrão do front para produtos sem categoria) deixa de ser necessária com
@@ -98,11 +105,19 @@ Legenda: `[ ]` pendente · `[x]` concluido
   complementos com `available=false` (o pedido rejeita depois). Avaliar filtrar so disponiveis (afeta o front).
 - [ ] Rota publica exige EXATAMENTE um filtro (productId, categoryId ou pizzaId); o front que hoje une
   produto+categoria faz duas chamadas. Avaliar um filtro combinado `productId`+`categoryId` (uniao) ou usar `/menu`.
-- [ ] Rotas de `DELETE .../categories/{id}` e `.../pizzas/{id}` respondem 204 (sem corpo) e sao
-  idempotentes; o front legado esperava `true`.
+- [x] Todos os `DELETE`/unlink (categoria, pizza, complemento e os dois unlink) respondem
+  `200 {ok:true,data:true}` e os de complemento/vinculo sao idempotentes.
 - [ ] Limites escolhidos (nao vindos da spec): 50 opcoes, 200 vinculos por tipo, nome 120, descricao 2000,
   preco de opcao <= 10.000.000 centavos, min/max 0..999.
 - [ ] Integracao F3: `apps.catalog.services.complement_rules.price_complements` levanta
   `ComplementSelectionError` (mensagem pronta para o cliente); o service de pedido traduz para 400 ORDER_INVALID.
   O porte de `PRICE_CHANGED`/fingerprint de complementos fica na F3.
 - [ ] Vinculo M2M de outra loja e validado no service (400 `COMPLEMENT_INVALID`); nao ha FK composta no banco.
+- [ ] Integracao F3 (cache por item): `price_complements` faz uma consulta de complementos aplicaveis por item.
+  O service de pedido deve chamar `precheck_complements(raw)` (publico, sem banco) para TODOS os itens antes de
+  qualquer leitura e carregar os complementos em lote (um cache por pedido, como o `createDocLoader` do TS).
+- [ ] `_number` (quantidade como string) segue o `Number()` do JS para decimais, notacao cientifica e
+  `"Infinity"`; hexadecimal (`"0x10"`, aceito pelo `Number()` do JS) e digitos nao-ASCII sao rejeitados
+  de proposito (tratados como nao numericos).
+- [ ] Corrida residual: `unlink_*` concorrente com PATCH do mesmo complemento nao e serializada (o efeito e o
+  mesmo de qualquer ordem). DELETE de complemento durante PATCH: o PATCH recebe 404.

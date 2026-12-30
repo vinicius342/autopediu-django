@@ -9,6 +9,12 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.catalog.models import Category, Pizza, PizzaFlavor, PizzaSize, Product
+from apps.core.fields import (
+    RejectEmptyPatchMixin,
+    StrictBooleanField,
+    StrictCharField,
+    StrictIntegerField,
+)
 
 MAX_PRICE_CENTS = 100_000_000  # R$ 1.000.000,00: folga enorme e longe do limite do int4
 MAX_SORT_ORDER = 1_000_000
@@ -21,27 +27,6 @@ _URL = URLValidator(schemes=["http", "https"])
 
 
 # --- Campos estritos (sem coercao: "10", 10.0 e true NAO viram numero) -------------------------
-
-
-class StrictIntegerField(serializers.IntegerField):
-    def to_internal_value(self, data: Any) -> int:
-        if isinstance(data, bool) or not isinstance(data, int):
-            self.fail("invalid")
-        return super().to_internal_value(data)
-
-
-class StrictCharField(serializers.CharField):
-    def to_internal_value(self, data: Any) -> str:
-        if not isinstance(data, str):
-            self.fail("invalid")
-        return super().to_internal_value(data)
-
-
-class StrictBooleanField(serializers.BooleanField):
-    def to_internal_value(self, data: Any) -> bool:
-        if not isinstance(data, bool):
-            self.fail("invalid")
-        return data
 
 
 class PriceField(StrictIntegerField):
@@ -80,21 +65,6 @@ def _description() -> serializers.CharField:
     return StrictCharField(max_length=2000, required=False, allow_blank=True)
 
 
-def _reject_empty(attrs: dict[str, Any]) -> dict[str, Any]:
-    if not attrs:
-        raise serializers.ValidationError("Nenhum campo válido para atualizar.")
-    return attrs
-
-
-class _PatchMixin:
-    """PATCH: so os campos presentes; corpo sem nenhum campo valido -> 400."""
-
-    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        if self.partial:  # type: ignore[attr-defined]
-            _reject_empty(attrs)
-        return attrs
-
-
 # --- Categoria -------------------------------------------------------------------------------
 
 
@@ -111,7 +81,7 @@ class DayAvailabilitySerializer(serializers.Serializer[Any]):
     )
 
 
-class CategoryInputSerializer(_PatchMixin, serializers.Serializer[Any]):
+class CategoryInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     name = _name()
     description = _description()
     order = OrderField(source="sort_order", required=False)
@@ -161,7 +131,7 @@ class OwnerCategorySerializer(CategorySerializer):
 # --- Produto ---------------------------------------------------------------------------------
 
 
-class ProductInputSerializer(_PatchMixin, serializers.Serializer[Any]):
+class ProductInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     name = _name()
     description = _description()
     price = PriceField(source="price_cents")
@@ -194,7 +164,7 @@ class OwnerProductSerializer(ProductSerializer):
 # --- Pizza -----------------------------------------------------------------------------------
 
 
-class PizzaInputSerializer(_PatchMixin, serializers.Serializer[Any]):
+class PizzaInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     name = _name()
     description = _description()
     order = OrderField(source="sort_order", required=False)
@@ -218,7 +188,7 @@ class OwnerPizzaSerializer(PizzaSerializer):
 # --- Tamanho ---------------------------------------------------------------------------------
 
 
-class PizzaSizeInputSerializer(_PatchMixin, serializers.Serializer[Any]):
+class PizzaSizeInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     name = _name(60)
     slices = StrictIntegerField(min_value=1, max_value=64, required=False, allow_null=True)
     available_flavor_quantities = serializers.ListField(
@@ -272,17 +242,23 @@ class PricesBySizeField(serializers.DictField):
         if len(data) > MAX_PRICES_PER_FLAVOR:
             raise serializers.ValidationError(f"Envie no máximo {MAX_PRICES_PER_FLAVOR} tamanhos.")
         parsed = super().to_internal_value(data)
-        try:
-            # O parser camelCase trata as CHAVES do dict como nomes de campo e insere "_" entre
-            # letra e digito (`2f4ed37d-...` -> `2f4ed_37d-...`). UUID nunca tem "_": basta tirar.
-            return {UUID(key.replace("_", "")): value for key, value in parsed.items()}
-        except ValueError:
-            raise serializers.ValidationError(
-                "As chaves devem ser ids de tamanho válidos."
-            ) from None
+        result: dict[UUID, int] = {}
+        for key, value in parsed.items():
+            try:
+                # Rede de seguranca: se o parser camelCase inserir "_" na chave (ex.: UUID em
+                # maiusculas), UUID nunca tem "_", entao basta remover.
+                size_id = UUID(key.replace("_", ""))
+            except ValueError:
+                raise serializers.ValidationError(
+                    "As chaves devem ser ids de tamanho válidos."
+                ) from None
+            if size_id in result:  # mesma UUID com e sem hifen
+                raise serializers.ValidationError("Tamanho repetido em pricesBySizeId.")
+            result[size_id] = value
+        return result
 
 
-class PizzaFlavorInputSerializer(_PatchMixin, serializers.Serializer[Any]):
+class PizzaFlavorInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     name = _name()
     description = _description()
     available = StrictBooleanField(required=False)

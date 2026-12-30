@@ -6,6 +6,12 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.catalog.models import Complement, ComplementOption
+from apps.core.fields import (
+    RejectEmptyPatchMixin,
+    StrictBooleanField,
+    StrictCharField,
+    StrictIntegerField,
+)
 
 MAX_LINKS = 200
 
@@ -63,6 +69,16 @@ class ComplementSerializer(serializers.ModelSerializer[Complement]):
         return _ids(obj.pizzas)
 
 
+class PublicComplementSerializer(ComplementSerializer):
+    """Complemento no cardapio publico: sem datas de controle."""
+
+    class Meta(ComplementSerializer.Meta):
+        fields = [
+            f for f in ComplementSerializer.Meta.fields if f not in ("created_at", "updated_at")
+        ]
+        read_only_fields = fields
+
+
 class ComplementOptionInputSerializer(serializers.Serializer[Any]):
     """So documentacao do OpenAPI; a validacao real de `options` e do service."""
 
@@ -78,30 +94,17 @@ def _link_field() -> serializers.ListField:
     )
 
 
-class StrictCharField(serializers.CharField):
-    """CharField que nao aceita numero/bool (o DRF converte 5 em "5" por padrao)."""
-
-    def to_internal_value(self, data: Any) -> str:
-        if not isinstance(data, str):
-            self.fail("invalid")
-        return super().to_internal_value(data)
-
-
-class ComplementInputSerializer(serializers.Serializer[Any]):
+class ComplementInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[Any]):
     """Whitelist de escrita; campos desconhecidos sao ignorados."""
 
     name = StrictCharField(max_length=120)
     description = StrictCharField(max_length=2000, allow_blank=True, required=False)
-    required = serializers.BooleanField(required=False)  # type: ignore[assignment]
-    available = serializers.BooleanField(required=False)
-    min_quantity = serializers.IntegerField(
-        min_value=0, max_value=999, allow_null=True, required=False
-    )
-    max_quantity = serializers.IntegerField(
-        min_value=0, max_value=999, allow_null=True, required=False
-    )
+    required = StrictBooleanField(required=False)  # type: ignore[assignment]
+    available = StrictBooleanField(required=False)
+    min_quantity = StrictIntegerField(min_value=0, max_value=999, allow_null=True, required=False)
+    max_quantity = StrictIntegerField(min_value=0, max_value=999, allow_null=True, required=False)
     options = serializers.JSONField(required=False, allow_null=True)
-    is_global = serializers.BooleanField(required=False)
+    is_global = StrictBooleanField(required=False)
     linked_category_ids = _link_field()
     linked_product_ids = _link_field()
     linked_pizza_ids = _link_field()

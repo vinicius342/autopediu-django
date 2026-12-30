@@ -9,7 +9,7 @@ from typing import Any
 from rest_framework import status
 
 from apps.core.exceptions import DomainError
-from apps.core.text import normalize_key
+from apps.core.text import has_unstorable_chars, normalize_key
 
 MAX_OPTIONS = 50
 MAX_OPTION_NAME_LENGTH = 120
@@ -75,6 +75,8 @@ def parse_options(raw: Any) -> list[OptionData]:
     options: list[OptionData] = []
     for item in raw:
         if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            raise ComplementInvalidError("Nome da opção inválido.")
+        if has_unstorable_chars(item["name"]):
             raise ComplementInvalidError("Nome da opção inválido.")
         name = item["name"].strip()
         if len(name) > MAX_OPTION_NAME_LENGTH:

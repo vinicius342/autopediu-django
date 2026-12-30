@@ -53,7 +53,7 @@ class OwnerView(StoreScopedMixin, generics.GenericAPIView[Any]):
 
     def respond(self, instance: Any, code: int = status.HTTP_200_OK) -> Response:
         # Rele com prefetch: o `instance` recem-gravado nao tem o cache de `prices`.
-        fresh = self.get_queryset().get(pk=instance.pk)
+        fresh = get_object_or_404(self.get_queryset(), pk=instance.pk)
         return Response(self.output_serializer(fresh).data, status=code)
 
     def deleted(self) -> Response:

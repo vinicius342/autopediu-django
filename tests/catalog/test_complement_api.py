@@ -104,7 +104,8 @@ def test_min_maior_que_max_400(auth_client, store):
 def test_delete_remove_complemento_e_opcoes(auth_client, store):
     comp = ComplementFactory(store=store)
     ComplementOptionFactory(complement=comp)
-    assert auth_client.delete(f"{URL}/{comp.id}").status_code == 204
+    r = auth_client.delete(f"{URL}/{comp.id}")
+    assert (r.status_code, r.json()) == (200, {"ok": True, "data": True})
     assert not Complement.objects.filter(pk=comp.id).exists()
     assert auth_client.delete(f"{URL}/{comp.id}").status_code == 404
 
@@ -138,10 +139,13 @@ def test_unlink(auth_client, store):
     comp = ComplementFactory(store=store)
     comp.categories.add(category, other)
     comp.pizzas.add(pizza)
-    assert auth_client.delete(f"{URL}/{comp.id}/categories/{category.id}").status_code == 204
+    r = auth_client.delete(f"{URL}/{comp.id}/categories/{category.id}")
+    assert (r.status_code, r.json()) == (200, {"ok": True, "data": True})
     assert list(comp.categories.values_list("id", flat=True)) == [other.id]
-    assert auth_client.delete(f"{URL}/{comp.id}/categories/{category.id}").status_code == 204
-    assert auth_client.delete(f"{URL}/{comp.id}/pizzas/{pizza.id}").status_code == 204
+    again = auth_client.delete(f"{URL}/{comp.id}/categories/{category.id}")
+    assert (again.status_code, again.json()["data"]) == (200, True)
+    r = auth_client.delete(f"{URL}/{comp.id}/pizzas/{pizza.id}")
+    assert (r.status_code, r.json()) == (200, {"ok": True, "data": True})
     assert comp.pizzas.count() == 0
     assert Complement.objects.filter(pk=comp.id).exists()
     assert auth_client.delete(f"{URL}/{uuid.uuid4()}/pizzas/{pizza.id}").status_code == 404

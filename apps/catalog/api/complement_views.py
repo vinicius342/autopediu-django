@@ -5,6 +5,7 @@ from typing import Any
 
 from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
 from rest_framework.generics import GenericAPIView
@@ -64,7 +65,7 @@ class ComplementBaseView(StoreScopedMixin, GenericAPIView[Complement]):
 
     def respond(self, complement: Complement, code: int = status.HTTP_200_OK) -> Response:
         # Recarrega com prefetch para refletir opcoes/vinculos recem-gravados.
-        fresh = self.get_queryset().get(pk=complement.pk)
+        fresh = get_object_or_404(self.get_queryset(), pk=complement.pk)
         return Response(ComplementSerializer(fresh).data, status=code)
 
 
@@ -109,7 +110,8 @@ class ComplementDetailView(ComplementBaseView):
         operation_id="complement_update",
         description=(
             "Atualização parcial. `options` enviado substitui as opções (ids que já são do "
-            "complemento são preservados); linked*Ids enviados substituem os vínculos."
+            "complemento são preservados); linked*Ids enviados substituem os vínculos. "
+            "Corpo sem nenhum campo válido: 400."
         ),
         request=ComplementWriteDocSerializer,
         responses=ComplementSerializer,
@@ -123,34 +125,34 @@ class ComplementDetailView(ComplementBaseView):
 
     @extend_schema(
         operation_id="complement_delete",
-        description="Exclui o complemento e suas opções.",
-        responses={204: None},
+        description="Exclui o complemento e suas opções; responde true.",
+        responses={200: OpenApiTypes.BOOL},
     )
     def delete(self, request: Request, pk: uuid.UUID) -> Response:
         service.delete_complement(self.get_object())
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(True)
 
 
 class ComplementUnlinkCategoryView(ComplementBaseView):
     @extend_schema(
         operation_id="complement_unlink_category",
-        description="Remove o vínculo com a categoria (idempotente).",
-        responses={204: None},
+        description="Remove o vínculo com a categoria (idempotente); responde true.",
+        responses={200: OpenApiTypes.BOOL},
     )
     def delete(self, request: Request, pk: uuid.UUID, category_id: uuid.UUID) -> Response:
         service.unlink_category(self.get_object(), category_id)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(True)
 
 
 class ComplementUnlinkPizzaView(ComplementBaseView):
     @extend_schema(
         operation_id="complement_unlink_pizza",
-        description="Remove o vínculo com a pizza (idempotente).",
-        responses={204: None},
+        description="Remove o vínculo com a pizza (idempotente); responde true.",
+        responses={200: OpenApiTypes.BOOL},
     )
     def delete(self, request: Request, pk: uuid.UUID, pizza_id: uuid.UUID) -> Response:
         service.unlink_pizza(self.get_object(), pizza_id)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(True)
 
 
 class PublicComplementListView(PublicView):

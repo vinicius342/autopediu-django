@@ -31,7 +31,11 @@ MAX_OPTIONS_PER_COMPLEMENT = 50
 MAX_OPTION_QUANTITY = 99
 DEFAULT_MAX = 99
 
-_NUMERIC_STRING = re.compile(r"^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$")
+# Decimal ASCII como o `Number()` do JS (sem hex/binario). re.ASCII: `\d` nao casa digitos
+# Unicode (que o `float()` do Python aceitaria). "Infinity" e tratado a parte.
+_NUMERIC_STRING = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
+_INFINITY_STRING = re.compile(r"([+-]?)Infinity", re.ASCII)
+_JS_SPACE = " \t\n\r\v\f\u00a0\u2028\u2029\ufeff"
 
 
 class ComplementSelectionError(ValueError):
@@ -108,9 +112,17 @@ def _number(value: Any) -> int | float | None:
     if isinstance(value, int | float):
         return value
     if isinstance(value, str):
-        if value.strip() == "":
+        text = value.strip(_JS_SPACE)
+        if text == "":
             return 0
-        return float(value) if _NUMERIC_STRING.match(value) else math.nan
+        if _NUMERIC_STRING.fullmatch(text):
+            return float(text)
+        infinity = _INFINITY_STRING.fullmatch(text)
+        if (
+            infinity
+        ):  # `Number("Infinity")` e +Infinity: conta como selecionado, e a quantidade falha
+            return -math.inf if infinity.group(1) == "-" else math.inf
+        return math.nan  # inf, nan, 0x10, "abc"...
     return None
 
 
@@ -125,13 +137,16 @@ def _quantity(value: Any) -> int:
     return int(number)
 
 
-def _precheck(raw: Any) -> list[dict[str, Any]]:
+def precheck_complements(raw: Any) -> list[dict[str, Any]]:
+    """Validacoes de formato e limites, SEM acesso ao banco (como o `precheckItems` do TS): o
+    service de pedido deve chama-la para todos os itens antes de qualquer leitura.
+
+    Devolve as entradas (dicts) validadas; `None` vira lista vazia.
+    """
     if raw is None:
         return []
-    if not isinstance(raw, list):
+    if not isinstance(raw, list) or len(raw) > MAX_COMPLEMENTS_PER_ITEM:
         raise ComplementSelectionError("Complementos inválidos.")
-    if len(raw) > MAX_COMPLEMENTS_PER_ITEM:
-        raise ComplementSelectionError("Complementos demais no item.")
     seen: set[uuid.UUID] = set()
     entries: list[dict[str, Any]] = []
     for entry in raw:
@@ -141,11 +156,11 @@ def _precheck(raw: Any) -> list[dict[str, Any]]:
         if entry_id in seen:
             raise ComplementSelectionError("Complemento duplicado no item.")
         seen.add(entry_id)
-        options = entry.get("options")
-        if options is not None and (
-            not isinstance(options, list) or len(options) > MAX_OPTIONS_PER_COMPLEMENT
-        ):
-            raise ComplementSelectionError("Opções de complemento inválidas.")
+        # Ausente passa; `null` (ou nao-lista, ou lista demais) e invalido, como no TS.
+        if "options" in entry:
+            options = entry["options"]
+            if not isinstance(options, list) or len(options) > MAX_OPTIONS_PER_COMPLEMENT:
+                raise ComplementSelectionError("Opções de complemento inválidas.")
         entries.append(entry)
     return entries
 
@@ -183,7 +198,7 @@ def price_complements(
     `raw_complements` e o `complements` bruto do item (`[{id, options:[{name, quantity}]}]`);
     precos enviados pelo cliente sao ignorados. Levanta `ComplementSelectionError`.
     """
-    entries = _precheck(raw_complements)
+    entries = precheck_complements(raw_complements)
     applicable = {
         str(c.id): c
         for c in applicable_complements(

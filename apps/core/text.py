@@ -1,3 +1,4 @@
+import re
 import unicodedata
 
 
@@ -9,3 +10,11 @@ def normalize_key(value: str, max_length: int | None = None) -> str:
     """
     key = unicodedata.normalize("NFC", value).strip().lower()
     return key if max_length is None else key[:max_length]
+
+
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def has_unstorable_chars(value: str) -> bool:
+    """True se o texto tem NUL ou surrogate solto: o Postgres nao grava (viraria 500)."""
+    return _UNSTORABLE.search(value) is not None
