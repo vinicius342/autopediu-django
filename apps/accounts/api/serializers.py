@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -12,6 +13,7 @@ from apps.stores.api.serializers import StoreProfileSerializer
 
 PASSWORD_MAX_LENGTH = 128  # limita o custo do hash (Argon2) em entrada hostil
 MIN_PHONE_DIGITS = 10
+PHONE_RE = re.compile(r"[0-9 ()+\-.]{10,30}")
 
 
 def _password_field() -> StrictCharField:
@@ -33,7 +35,7 @@ class RegisterInputSerializer(serializers.Serializer[Any]):
     phone = StrictCharField(max_length=30)
 
     def validate_phone(self, value: str) -> str:
-        if sum(c.isdigit() for c in value) < MIN_PHONE_DIGITS:
+        if not PHONE_RE.fullmatch(value) or sum(c.isdigit() for c in value) < MIN_PHONE_DIGITS:
             raise serializers.ValidationError("Informe um telefone válido com DDD.")
         return value
 
@@ -70,6 +72,10 @@ class PasswordChangeSerializer(serializers.Serializer[Any]):
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         user = self.context["request"].user
+        if attrs["new_password"] == attrs["current_password"]:
+            raise serializers.ValidationError(
+                {"new_password": ["A nova senha deve ser diferente da atual."]}
+            )
         try:
             _check_password_strength(attrs["new_password"], email=user.email)
         except serializers.ValidationError as exc:

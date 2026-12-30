@@ -74,12 +74,31 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Reuso de refresh ja rotacionado so responde 401; nao revoga a familia inteira (deteccao de roubo).
   Avaliar na F6 junto com o cookie `httpOnly` (D2).
 - [ ] `OutstandingToken` cresce a cada login/refresh; agendar `flushexpiredtokens` no `run_scheduled_jobs` (F4).
-- [ ] Reset: o envio do e-mail e sincrono na requisicao; com Resend lento a resposta demora (o tempo difere
-  entre e-mail existente e inexistente). Mover para fila/thread se o volume ou o risco justificar.
+- [ ] Reset: o tempo de resposta difere entre e-mail existente (envia) e inexistente (nao envia); ver o
+  item de envio sincrono abaixo. Mover para fila/thread se o volume ou o risco justificar.
 - [ ] Cadastro revela e-mail ja usado (`EMAIL_IN_USE`, por contrato); a protecao e o throttle de 5/h por IP.
   Nao ha verificacao de e-mail no cadastro.
 - [ ] Data do trial usa o fuso da loja (`America/Sao_Paulo`); o sistema anterior usava UTC.
 - [ ] Verificar em staging: dominio do remetente no Resend e entrega real do e-mail de reset.
+- [ ] **IP real atras do proxy:** `NUM_PROXIES=1` usa o ULTIMO item de `X-Forwarded-For` (coberto por testes
+  de contrato). Verificar manualmente em staging na Railway que esse item e o IP do cliente (e, se houver
+  Cloudflare na frente, que o numero de proxies passa a ser 2 ou que se usa `CF-Connecting-IP`); se o IP
+  estiver errado, todos os clientes dividem o mesmo limite.
+- [ ] **Envio sincrono x gunicorn:** o e-mail de reset sai na requisicao (timeout 8 s, connect 3 s, 1 retry
+  curto em 429/5xx/timeout = ate ~17 s no pior caso). Confirmar que o `--timeout` do gunicorn comporta isso
+  (padrao 30 s); do contrario, mover o envio para fila/thread.
+- [ ] Access token continua valido ate 15 min depois de logout, troca/reset de senha ou desativacao da conta
+  (so o refresh e revogado). Aceito; reduzir o prazo se o risco crescer.
+- [ ] (F6) `simplejwt` guarda o refresh em texto puro em `OutstandingToken.token`; avaliar nao armazenar
+  (ou armazenar so o `jti`) e limitar o acesso ao admin dessa tabela.
+- [ ] (F6) Scrubbing do Sentry: remover `Authorization`, corpos de `auth/*` (senha, refresh, uid/token) e
+  querystrings de reset antes de enviar eventos.
+- [ ] `AnonRateThrottle` (120/min por IP) e compartilhado entre todas as rotas publicas que o usam (refresh,
+  confirmacao de reset, login, cardapio): trafego legitimo atras do mesmo IP (NAT) pode esgotar a cota.
+- [ ] Bloqueio de reset por terceiro: qualquer um pode gastar a cota de 3/h de um e-mail, impedindo o dono
+  de pedir o link naquela hora; o mesmo vale para o login (20/h por e-mail). Aceito pelo plano.
+- [ ] `revoke_all_refresh_tokens` e a rotacao travam a linha do usuario (`select_for_update`); nao ha teste
+  de corrida entre elas (so revisao do codigo).
 
 ## Documentacao
 

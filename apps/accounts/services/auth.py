@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from django.contrib.auth.hashers import check_password, make_password
@@ -19,9 +18,8 @@ INVALID_CREDENTIALS_MESSAGE = "E-mail ou senha inválidos."
 WRONG_CURRENT_PASSWORD_MESSAGE = "Senha atual incorreta."  # noqa: S105
 
 
-@lru_cache(maxsize=1)
-def _dummy_hash() -> str:
-    return make_password("senha-inexistente-para-igualar-tempo")
+# Gerado no import (nao na 1a requisicao): igualar o tempo vale desde o primeiro login.
+_DUMMY_HASH = make_password("senha-inexistente-para-igualar-tempo")
 
 
 def authenticate_credentials(email: str, password: str) -> User:
@@ -29,7 +27,7 @@ def authenticate_credentials(email: str, password: str) -> User:
     errada ou conta inativa."""
     user = selectors.get_user_by_email(email)
     if user is None:
-        check_password(password, _dummy_hash())
+        check_password(password, _DUMMY_HASH)
     elif not user.check_password(password) or not user.is_active:
         user = None
     if user is None:

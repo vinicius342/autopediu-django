@@ -151,6 +151,64 @@ class TestLogin:
         assert post(api_client, LOGIN, [1, 2]).status_code == 400
 
 
+class TestLoginEmailThrottle:
+    def test_20_por_hora_por_email_de_qualquer_ip(self, user):
+        for i in range(20):
+            client = APIClient(REMOTE_ADDR=f"10.9.{i // 200}.{i % 200 + 1}")
+            assert login(client, password="errada-123456").status_code == 401, i
+        response = login(APIClient(REMOTE_ADDR="10.9.9.9"))
+        assert response.status_code == 429
+        assert response.json()["code"] == "RATE_LIMITED"
+
+    def test_nao_afeta_outro_email(self, user):
+        for i in range(20):
+            login(APIClient(REMOTE_ADDR=f"10.8.0.{i + 1}"), password="errada-123456")
+        assert login(APIClient(REMOTE_ADDR="10.8.1.1"), "outro@example.com").status_code == 401
+
+    def test_libera_apos_1_hora(self, user):
+        with time_machine.travel(timezone.now(), tick=False) as traveller:
+            for i in range(20):
+                login(APIClient(REMOTE_ADDR=f"10.7.0.{i + 1}"), password="errada-123456")
+            assert login(APIClient(REMOTE_ADDR="10.7.1.1")).status_code == 429
+            traveller.shift(dt.timedelta(hours=1, seconds=1))
+            assert login(APIClient(REMOTE_ADDR="10.7.1.1")).status_code == 200
+
+
+class TestForwardedFor:
+    """NUM_PROXIES=1 (Railway na frente): vale o ULTIMO item de X-Forwarded-For; itens a
+    esquerda sao controlados pelo cliente e nao podem burlar o limite."""
+
+    def _login(self, xff, remote="10.0.0.1"):
+        client = APIClient(REMOTE_ADDR=remote, HTTP_X_FORWARDED_FOR=xff)
+        return login(client, password="errada-123456")
+
+    def test_ultimo_item_e_o_ip_do_cliente(self, user):
+        for i in range(5):
+            assert self._login(f"6.6.6.{i}, 203.0.113.7").status_code == 401
+        # Mesmo ultimo item, "clientes" diferentes a esquerda: limitado.
+        assert self._login("1.2.3.4, 203.0.113.7").status_code == 429
+
+    def test_ultimo_item_diferente_e_outro_cliente(self, user):
+        for _ in range(5):
+            self._login("1.1.1.1, 203.0.113.7")
+        assert self._login("1.1.1.1, 203.0.113.8").status_code == 401
+
+    def test_sem_header_usa_remote_addr(self, user):
+        for _ in range(5):
+            login(APIClient(REMOTE_ADDR="10.0.5.5"), password="errada-123456")
+        assert login(APIClient(REMOTE_ADDR="10.0.5.5"), password="errada-123456").status_code == 429
+        assert login(APIClient(REMOTE_ADDR="10.0.5.6"), password="errada-123456").status_code == 401
+
+    def test_cadastro_usa_o_mesmo_ip(self, db):
+        def reg(xff):
+            client = APIClient(HTTP_X_FORWARDED_FOR=xff)
+            return post(client, "/api/v1/auth/register", {})
+
+        for i in range(5):
+            assert reg(f"9.9.9.{i}, 198.51.100.1").status_code == 400
+        assert reg("8.8.8.8, 198.51.100.1").status_code == 429
+
+
 class TestRefresh:
     def _login_tokens(self, client):
         return data(login(client))

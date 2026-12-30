@@ -6,7 +6,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.services import auth, password_reset, register, tokens
@@ -26,7 +26,10 @@ from .serializers import (
     TokenPairSerializer,
 )
 from .throttles import (
+    FailFastThrottleMixin,
+    LoginEmailThrottle,
     LoginThrottle,
+    PasswordChangeThrottle,
     PasswordResetEmailThrottle,
     PasswordResetIpThrottle,
     RegisterThrottle,
@@ -77,8 +80,8 @@ class RegisterView(PublicAuthView):
         return Response(RegisterResponseSerializer(body).data, status=status.HTTP_201_CREATED)
 
 
-class LoginView(PublicAuthView):
-    throttle_classes = [AnonRateThrottle, LoginThrottle]
+class LoginView(FailFastThrottleMixin, PublicAuthView):
+    throttle_classes = [AnonRateThrottle, LoginThrottle, LoginEmailThrottle]
 
     @extend_schema(
         operation_id="auth_login",
@@ -154,6 +157,8 @@ class MeView(AuthenticatedView):
 
 
 class PasswordChangeView(AuthenticatedView):
+    throttle_classes = [UserRateThrottle, PasswordChangeThrottle]
+
     @extend_schema(
         operation_id="auth_password_change",
         description=(
@@ -171,8 +176,9 @@ class PasswordChangeView(AuthenticatedView):
         return Response(TokenPairSerializer({"access": pair.access, "refresh": pair.refresh}).data)
 
 
-class PasswordResetRequestView(PublicAuthView):
-    throttle_classes = [PasswordResetEmailThrottle, PasswordResetIpThrottle]
+class PasswordResetRequestView(FailFastThrottleMixin, PublicAuthView):
+    # IP primeiro: IP bloqueado nao chega a gravar linha por e-mail no cache.
+    throttle_classes = [PasswordResetIpThrottle, PasswordResetEmailThrottle]
 
     @extend_schema(
         operation_id="auth_password_reset",

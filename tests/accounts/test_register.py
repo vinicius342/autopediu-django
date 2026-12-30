@@ -175,6 +175,10 @@ class TestRegisterValidacao:
             register_payload(phone="abc-defg-hijk"),
             register_payload(phone="1" * 31),
             register_payload(phone=11999990000),
+            register_payload(phone="11999990000; DROP TABLE"),
+            register_payload(phone="<b>11999990000</b>"),
+            register_payload(phone="\uff11" * 11),
+            register_payload(phone="+++++++++++++"),
         ],
     )
     def test_corpo_invalido_da_400_sem_criar_nada(self, api_client, payload):
@@ -199,6 +203,10 @@ class TestRegisterValidacao:
 
     def test_senha_de_8_caracteres_aceita(self, api_client):
         assert post(api_client, URL, register_payload(password="Zq9!vk2m")).status_code == 201
+
+    @pytest.mark.parametrize("phone", ["11999990000", "(11) 99999-0000", "+55 11 99999.0000"])
+    def test_telefones_aceitos(self, api_client, phone):
+        assert post(api_client, URL, register_payload(phone=phone)).status_code == 201
 
     def test_corpo_nao_json(self, api_client):
         response = api_client.post(URL, "{nao-json", content_type="application/json")
@@ -278,6 +286,27 @@ class TestRegisterAtomico:
         result = register_service.register_owner(**{**OWNER, "restaurant_name": "Loja X"})
         assert result.store.public_slug == f"loja-x-{result.store.id.hex[:6]}"
         assert counts() == (2, 2, 1, 1)  # o StoreFactory nao cria settings/assinatura
+
+    def test_outra_integrity_error_na_loja_nao_e_engolida(self, monkeypatch):
+        from django.db import IntegrityError
+
+        def boom(**kwargs):
+            raise IntegrityError("outra constraint")
+
+        monkeypatch.setattr(Store.objects, "create", boom)
+        with pytest.raises(IntegrityError):
+            register_service.register_owner(**OWNER)
+        assert counts() == (0, 0, 0, 0)
+
+    def test_integrity_error_do_usuario_que_nao_e_email_propaga(self, monkeypatch):
+        from django.db import IntegrityError
+
+        def boom(*args, **kwargs):
+            raise IntegrityError("outra")
+
+        monkeypatch.setattr(User.objects, "create_user", boom)
+        with pytest.raises(IntegrityError):
+            register_service.register_owner(**OWNER)
 
     def test_slug_sem_saida_desfaz_tudo(self, monkeypatch):
         StoreFactory(public_slug="loja-x")

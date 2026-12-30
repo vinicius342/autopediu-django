@@ -128,10 +128,31 @@ def test_rota_publica_de_auth_so_aceita_post_e_valida_o_corpo(api_client, route,
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+# Requisicoes aceitas antes do 429, por rota publica de auth (limite efetivo do throttle mais
+# restritivo; corpo vazio basta: o throttle roda antes da validacao).
+PUBLIC_AUTH_LIMITS = {
+    "auth/register": 5,
+    "auth/login": 5,
+    "auth/refresh": 120,
+    "auth/password/reset": 3,
+    "auth/password/reset/confirm": 120,
+}
+
+
+def test_todas_as_rotas_publicas_de_auth_tem_limite_declarado():
+    assert set(PUBLIC_AUTH_LIMITS) == PUBLIC_AUTH_ROUTES
+
+
 @pytest.mark.parametrize(("route", "callback"), PUBLIC_AUTH, ids=[r for r, _ in PUBLIC_AUTH])
-def test_rota_publica_de_auth_tem_throttle_proprio(route, callback):
-    assert callback.cls.throttle_classes, route
+def test_rota_publica_de_auth_e_realmente_limitada(api_client, route, callback):
     assert callback.cls.authentication_classes == [], route
+    limit = PUBLIC_AUTH_LIMITS[route]
+    for i in range(limit):
+        assert api_client.post(concrete(route), {}, format="json").status_code == 400, (route, i)
+    response = api_client.post(concrete(route), {}, format="json")
+    assert response.status_code == 429, route
+    assert response.json()["code"] == "RATE_LIMITED"
+    assert int(response["Retry-After"]) >= 1
 
 
 @pytest.mark.parametrize(("route", "callback"), AUTHENTICATED, ids=[r for r, _ in AUTHENTICATED])

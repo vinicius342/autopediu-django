@@ -7,6 +7,7 @@ testes usam locmem.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Sequence
 from typing import Any
 
@@ -18,7 +19,9 @@ from django.core.mail.backends.base import BaseEmailBackend
 logger = logging.getLogger(__name__)
 
 RESEND_URL = "https://api.resend.com/emails"
-TIMEOUT_SECONDS = 10.0
+TIMEOUT = httpx.Timeout(8.0, connect=3.0)
+MAX_ATTEMPTS = 2  # uma tentativa + um retry curto
+RETRY_DELAY_SECONDS = 0.5
 
 
 class ResendEmailBackend(BaseEmailBackend):
@@ -50,10 +53,17 @@ class ResendEmailBackend(BaseEmailBackend):
             payload["bcc"] = list(message.bcc)
         if message.reply_to:
             payload["reply_to"] = list(message.reply_to)
-        response = httpx.post(
-            RESEND_URL,
-            json=payload,
-            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
-            timeout=TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
+        headers = {"Authorization": f"Bearer {settings.RESEND_API_KEY}"}
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            last = attempt == MAX_ATTEMPTS
+            try:
+                response = httpx.post(RESEND_URL, json=payload, headers=headers, timeout=TIMEOUT)
+            except httpx.TransportError:  # inclui timeouts
+                if last:
+                    raise
+            else:
+                retryable = response.status_code == 429 or response.status_code >= 500
+                if not (retryable and not last):
+                    response.raise_for_status()
+                    return
+            time.sleep(RETRY_DELAY_SECONDS)

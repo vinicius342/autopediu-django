@@ -32,7 +32,8 @@ F2 (`/api/v1/auth/*`): `register`, `login`, `refresh` (rotativo, com blacklist),
 `password/reset` (resposta sempre igual, sem revelar se o e-mail existe), `password/reset/confirm` e
 `password/change`. O cadastro (`register_owner`) cria usuario, loja, configuracoes padrao e assinatura em
 trial numa unica transacao. JWT no header `Authorization: Bearer` (access 15 min, refresh 7 dias).
-Throttles: login 5/min por IP+e-mail, cadastro 5/h por IP, reset 3/h por e-mail e por IP. E-mail
+Throttles: login 5/min por IP+e-mail e 20/h por e-mail, troca de senha 5/min por usuario, cadastro 5/h
+por IP, reset 3/h por IP e por e-mail. E-mail
 transacional via [Resend](https://resend.com) em producao (`RESEND_API_KEY` e `DEFAULT_FROM_EMAIL` so por
 ambiente; obrigatorios em prod); em dev o e-mail sai no console.
 

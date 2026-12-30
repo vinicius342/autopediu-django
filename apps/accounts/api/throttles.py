@@ -12,6 +12,16 @@ from rest_framework.request import Request
 from rest_framework.throttling import SimpleRateThrottle
 
 
+class FailFastThrottleMixin:
+    """Avalia os throttles NA ORDEM e para no primeiro que bloqueia (o DRF avalia todos).
+    Assim, quem ja foi barrado por IP nao grava linhas por e-mail no cache."""
+
+    def check_throttles(self, request: Request) -> None:
+        for throttle in self.get_throttles():  # type: ignore[attr-defined]
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())  # type: ignore[attr-defined]
+
+
 def _digest(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
 
@@ -32,6 +42,28 @@ class LoginThrottle(SimpleRateThrottle):
             "scope": self.scope,
             "ident": _digest(self.get_ident(request), _submitted_email(request)),
         }
+
+
+class LoginEmailThrottle(SimpleRateThrottle):
+    """20/hora por e-mail, de qualquer IP (freia ataque distribuido a uma conta). Aceito: um
+    terceiro consegue travar o login de um e-mail por ate 1 h."""
+
+    scope = "auth_login_email"
+
+    def get_cache_key(self, request: Request, view: Any) -> str:
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": _digest(_submitted_email(request)),
+        }
+
+
+class PasswordChangeThrottle(SimpleRateThrottle):
+    """5/min por usuario autenticado (a senha atual e verificada com hash caro)."""
+
+    scope = "password_change"
+
+    def get_cache_key(self, request: Request, view: Any) -> str:
+        return self.cache_format % {"scope": self.scope, "ident": str(request.user.pk)}
 
 
 class RegisterThrottle(SimpleRateThrottle):

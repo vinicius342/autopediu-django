@@ -11,7 +11,8 @@ BACKEND = "apps.core.email.ResendEmailBackend"
 
 
 @pytest.fixture(autouse=True)
-def _resend_settings(settings):
+def _resend_settings(settings, monkeypatch):
+    monkeypatch.setattr("apps.core.email.time.sleep", lambda s: None)
     settings.RESEND_API_KEY = "re_chave_de_teste"
     settings.DEFAULT_FROM_EMAIL = "AutoPediu <no-reply@example.com>"
 
@@ -61,10 +62,53 @@ def test_fail_silently_retorna_zero():
 
 
 @respx.mock
-def test_timeout_levanta_sem_fail_silently():
-    respx.post(RESEND_URL).mock(side_effect=httpx.ConnectTimeout("lento"))
+def test_timeout_levanta_sem_fail_silently_apos_um_retry():
+    route = respx.post(RESEND_URL).mock(side_effect=httpx.ConnectTimeout("lento"))
     with pytest.raises(httpx.ConnectTimeout):
         get_connection(BACKEND).send_messages([message()])
+    assert route.call_count == 2
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+def test_retry_em_429_e_5xx_e_sucesso_na_segunda(status):
+    route = respx.post(RESEND_URL).mock(
+        side_effect=[httpx.Response(status), httpx.Response(200, json={"id": "x"})]
+    )
+    assert get_connection(BACKEND).send_messages([message()]) == 1
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_retry_apos_timeout_e_sucesso_na_segunda():
+    route = respx.post(RESEND_URL).mock(
+        side_effect=[httpx.ReadTimeout("lento"), httpx.Response(200, json={})]
+    )
+    assert get_connection(BACKEND).send_messages([message()]) == 1
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_5xx_persistente_para_apos_duas_tentativas():
+    route = respx.post(RESEND_URL).mock(return_value=httpx.Response(503))
+    with pytest.raises(httpx.HTTPStatusError):
+        get_connection(BACKEND).send_messages([message()])
+    assert route.call_count == 2
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [400, 401, 403, 422])
+def test_4xx_nao_tem_retry(status):
+    route = respx.post(RESEND_URL).mock(return_value=httpx.Response(status))
+    with pytest.raises(httpx.HTTPStatusError):
+        get_connection(BACKEND).send_messages([message()])
+    assert route.call_count == 1
+
+
+def test_timeout_configurado():
+    from apps.core.email import TIMEOUT
+
+    assert (TIMEOUT.connect, TIMEOUT.read) == (3.0, 8.0)
 
 
 @respx.mock

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 EMAIL_IN_USE_MESSAGE = "Este e-mail já está cadastrado."
 MAX_SLUG_ATTEMPTS = 3
+EMAIL_CONSTRAINT = "uq_user_email_lower"
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,12 @@ class RegisteredOwner:
     user: User
     store: Store
     subscription: Subscription
+
+
+def _violated_constraint(exc: IntegrityError) -> str:
+    """Nome da constraint violada (PostgreSQL via psycopg); vazio se desconhecido."""
+    diag = getattr(exc.__cause__, "diag", None)
+    return str(getattr(diag, "constraint_name", None) or "")
 
 
 def _email_in_use() -> DomainError:
@@ -51,7 +58,9 @@ def _create_store(user: User, restaurant_name: str, phone: str) -> Store:
                     restaurant_name=restaurant_name,
                     phone=phone,
                 )
-        except IntegrityError:
+        except IntegrityError as exc:
+            if "public_slug" not in _violated_constraint(exc):
+                raise  # outra violacao (ex.: dono duplicado) nao e corrida de slug
             logger.warning("register_slug_collision", extra={"attempt": attempt + 1})
     raise RuntimeError("Nao foi possivel gerar um slug unico para a loja.")
 
@@ -72,6 +81,8 @@ def register_owner(
         with transaction.atomic():
             user = get_user_model().objects.create_user(email=email, password=password)
     except IntegrityError as exc:
+        if _violated_constraint(exc) != EMAIL_CONSTRAINT:
+            raise
         raise _email_in_use() from exc
 
     store = _create_store(user, restaurant_name, phone)

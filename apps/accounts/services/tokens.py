@@ -55,7 +55,13 @@ def rotate_refresh_token(token: str) -> TokenPair:
         raise InvalidRefreshToken from exc
 
     user_id = refresh.payload.get(api_settings.USER_ID_CLAIM)
-    user = get_user_model().objects.filter(pk=user_id, is_active=True).first() if user_id else None
+    # Trava a linha do usuario: serializa com `revoke_all_refresh_tokens`, que nao perde um
+    # refresh recem-emitido por esta rotacao.
+    user = (
+        get_user_model().objects.select_for_update().filter(pk=user_id, is_active=True).first()
+        if user_id
+        else None
+    )
     if user is None:
         raise InvalidRefreshToken
 
@@ -84,8 +90,14 @@ def revoke_refresh_token(token: str, user: User) -> bool:
     return True
 
 
+@transaction.atomic
 def revoke_all_refresh_tokens(user: User) -> int:
-    """Invalida todos os refresh tokens ainda nao revogados do usuario (todas as sessoes)."""
+    """Invalida todos os refresh tokens ainda nao revogados do usuario (todas as sessoes).
+
+    Trava a linha do usuario (mesmo lock da rotacao): uma rotacao concorrente termina antes (e o
+    token novo entra na lista) ou espera e e rejeitada por ja estar revogada.
+    """
+    get_user_model().objects.select_for_update().filter(pk=user.pk).first()
     pending = list(OutstandingToken.objects.filter(user=user, blacklistedtoken__isnull=True))
     BlacklistedToken.objects.bulk_create(
         [BlacklistedToken(token=t) for t in pending], ignore_conflicts=True

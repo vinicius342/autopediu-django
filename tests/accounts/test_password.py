@@ -267,7 +267,44 @@ def test_confirmacao_concorrente_so_uma_vence():
     assert sorted(r.status_code for r in responses) == [200, 400, 400, 400]
 
 
+def test_ip_bloqueado_nao_grava_linha_por_email_no_cache(db):
+    from django.db import connection
+
+    client = APIClient(REMOTE_ADDR="10.6.0.1")
+    statuses = [request_reset(client, f"alvo{i}@example.com").status_code for i in range(30)]
+    assert statuses[:3] == [200] * 3
+    assert set(statuses[3:]) == {429}
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT count(*) FROM django_cache_table")
+        rows = cursor.fetchone()[0]
+    # 1 do IP + 3 e-mails aceitos; os 27 bloqueados nao gravam nada por e-mail.
+    assert rows <= 5
+
+
+def test_cache_nao_zera_tudo_ao_encher(settings):
+    assert settings.CACHES["default"]["OPTIONS"]["CULL_FREQUENCY"] == 3
+
+
 class TestChangePassword:
+    def test_senha_nova_igual_a_atual(self, api_client, user):
+        bearer(api_client, tokens.issue_token_pair(user).access)
+        response = post(api_client, CHANGE, {"currentPassword": PASSWORD, "newPassword": PASSWORD})
+        assert response.status_code == 400
+        assert "newPassword" in response.json()["errors"]
+
+    def test_throttle_5_por_minuto_por_usuario(self, api_client, user):
+        bearer(api_client, tokens.issue_token_pair(user).access)
+        wrong = {"currentPassword": "errada-123456", "newPassword": NEW_PASSWORD}
+        for _ in range(5):
+            assert post(api_client, CHANGE, wrong).status_code == 400
+        response = post(api_client, CHANGE, wrong)
+        assert response.status_code == 429
+        assert response.json()["code"] == "RATE_LIMITED"
+        # Outro usuario nao e afetado, mesmo no mesmo IP.
+        other = UserFactory()
+        other_client = bearer(APIClient(), tokens.issue_token_pair(other).access)
+        assert post(other_client, CHANGE, wrong).status_code == 400
+
     def test_troca_e_devolve_novo_par(self, api_client, user):
         pair = data(login(api_client))
         bearer(api_client, pair["access"])

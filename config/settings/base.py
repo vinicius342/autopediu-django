@@ -94,7 +94,8 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.db.DatabaseCache",
         "LOCATION": "django_cache_table",
-        "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 0},
+        # CULL_FREQUENCY=3: ao encher, descarta 1/3 (0 apagaria TUDO e zeraria os throttles).
+        "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 3},
     },
 }
 
@@ -190,6 +191,8 @@ REST_FRAMEWORK = {
         "customer_write": "10/min",
         "order_create": "10/min",
         "auth_login": "5/min",
+        "auth_login_email": "20/hour",
+        "password_change": "5/min",
         "auth_register": "5/hour",
         "password_reset": "3/hour",
         "orders_poll": "40/min",
