@@ -72,3 +72,17 @@ Legenda: `[ ]` pendente · `[x]` concluido
 ## Documentacao
 
 - [ ] Estrutura `docs/adr` e `docs/api.md`; README de portfolio (diagrama, decisoes, demo).
+
+## Catálogo
+
+- [ ] D7 (adiada): `pizzas.available` continua sem checagem no pedido; decidir antes da F3.
+- [ ] `DELETE` responde `{ok: true, data: true}` (sem `message` no topo, como prevê a seção 5): o
+  renderer do envelope não suporta campos extras no sucesso; ajuste no `core` se o front exigir.
+- [ ] Parser camelCase insere `_` entre letra e dígito nas CHAVES de dicts (`2f4ed37d-...` vira
+  `2f4ed_37d-...`). `pricesBySizeId` desfaz isso localmente; avaliar
+  `JSON_UNDERSCOREIZE = {"no_underscore_before_number": True}` global (impacto em outros campos).
+- [ ] Upload de imagem (`imageUrl` aceita só URL http/https hoje); `/public/stores/{id}/menu` agregado.
+- [ ] Sem paginação nas listas do painel e públicas (comportamento atual); limitar se o catálogo crescer.
+- [ ] PATCH com corpo sem nenhum campo válido responde 400 ("Nenhum campo válido para atualizar.").
+- [ ] Categoria `"---"` (padrão do front para produtos sem categoria) deixa de ser necessária com
+  `?withProducts=true`; remover no front na migração.

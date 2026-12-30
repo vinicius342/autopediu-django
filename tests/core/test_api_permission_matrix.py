@@ -16,6 +16,11 @@ PUBLIC_ROUTES = {
     "public/stores/by-slug/<slug:slug>",
     "public/stores/<uuid:store_id>/settings",
     "public/stores/<uuid:store_id>/delivery-area",
+    "public/stores/<uuid:store_id>/categories",
+    "public/stores/<uuid:store_id>/products",
+    "public/stores/<uuid:store_id>/pizzas",
+    "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/sizes",
+    "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/flavors",
 }
 
 SAMPLES = {"uuid": str(uuid.uuid4()), "slug": "qualquer", "int": "1", "str": "x"}
