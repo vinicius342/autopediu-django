@@ -28,7 +28,7 @@ def pizza(store):
 class TestPizza:
     def test_crud(self, auth_client, store):
         r = auth_client.post(
-            URL, {"name": "Pizzas", "order": 2, "imageUrl": "http://x.com/p.jpg"}, format="json"
+            URL, {"name": "Pizzas", "order": 2, "imageUrl": "https://x.com/p.jpg"}, format="json"
         )
         assert r.status_code == 201
         body = data(r)

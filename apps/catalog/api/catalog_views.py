@@ -45,8 +45,15 @@ class OwnerView(StoreScopedMixin, generics.GenericAPIView[Any]):
     def get_serializer_class(self) -> Any:
         return self.output_serializer
 
-    def validated(self, request: Request, *, partial: bool = False) -> dict[str, Any]:
-        serializer = self.input_serializer(data=request.data, partial=partial)
+    def validated(
+        self, request: Request, *, partial: bool = False, instance: Any = None
+    ) -> dict[str, Any]:
+        # `store` e `instance` no contexto: o ImageUrlField valida a URL contra o prefixo da loja.
+        serializer = self.input_serializer(
+            data=request.data,
+            partial=partial,
+            context={"store": self.store, "instance": instance},
+        )
         serializer.is_valid(raise_exception=True)
         data: dict[str, Any] = serializer.validated_data
         return data
@@ -88,7 +95,7 @@ class DetailView(OwnerView):
 
     def patch(self, request: Request, **kwargs: Any) -> Response:
         instance = self.get_object()
-        self.update_item(instance, self.validated(request, partial=True))
+        self.update_item(instance, self.validated(request, partial=True, instance=instance))
         return self.respond(instance)
 
     def delete(self, request: Request, **kwargs: Any) -> Response:

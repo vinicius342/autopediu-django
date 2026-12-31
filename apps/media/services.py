@@ -151,3 +151,46 @@ def create_image_upload(store: Store, *, kind: str, content_type: str, size: int
         public_url=f"{config.public_base_url}/{key}",
         expires_in=UPLOAD_URL_EXPIRES_SECONDS,
     )
+
+
+# --- URL de imagem gravada nos recursos (logoUrl/imageUrl) ------------------------------------
+
+IMAGE_URL_HTTPS_MESSAGE = "A URL da imagem deve usar https."
+IMAGE_URL_PREFIX_MESSAGE = "Envie a imagem pelo upload da loja antes de salvar."
+
+
+def store_image_prefix(store: Store) -> str | None:
+    """Prefixo publico das imagens da loja; None se o bucket nao estiver configurado."""
+    base = settings.MEDIA_PUBLIC_BASE_URL.rstrip("/")
+    return f"{base}/stores/{store.pk}/" if base else None
+
+
+def _url_already_used_by_store(store: Store, url: str) -> bool:
+    # Dado legado (ex.: imagem do Firebase migrada): reaproveitar a mesma URL da propria loja,
+    # como ao duplicar um produto, continua permitido.
+    from apps.catalog.models import Pizza, PizzaFlavor, Product
+
+    return (
+        store.logo_url == url
+        or Product.objects.filter(store=store, image_url=url).exists()
+        or Pizza.objects.filter(store=store, image_url=url).exists()
+        or PizzaFlavor.objects.filter(store=store, image_url=url).exists()
+    )
+
+
+def image_url_error(store: Store, url: str, current: str | None = None) -> str | None:
+    """Mensagem de erro se `url` nao puder ser gravada como imagem da loja; None se puder.
+
+    Vazio limpa; o valor atual (ou um ja usado pela loja) e mantido mesmo sendo legado. Valor novo:
+    https e, com o bucket configurado, sob o prefixo publico da loja.
+    """
+    if not url or url == current:
+        return None
+    prefix = store_image_prefix(store)
+    if not url.startswith("https://"):
+        message = IMAGE_URL_HTTPS_MESSAGE
+    elif prefix and not url.startswith(prefix):
+        message = IMAGE_URL_PREFIX_MESSAGE
+    else:
+        return None
+    return None if _url_already_used_by_store(store, url) else message

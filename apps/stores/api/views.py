@@ -52,7 +52,7 @@ class StoreProfileView(StoreScopedMixin, APIView):
         responses=StoreProfileSerializer,
     )
     def put(self, request: Request) -> Response:
-        serializer = StoreProfileInputSerializer(data=request.data)
+        serializer = StoreProfileInputSerializer(data=request.data, context={"store": self.store})
         serializer.is_valid(raise_exception=True)
         profile.update_store_profile(self.store, serializer.validated_data)
         return Response(StoreProfileSerializer(selectors.get_store_profile(self.store)).data)

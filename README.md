@@ -97,7 +97,8 @@ Imagens (D3, preparacao da F5):
   So JPEG, PNG e WebP ate 2 MB; 30/min por usuario e cota diaria por loja (`MEDIA_UPLOAD_DAILY_MAX_COUNT`,
   `MEDIA_UPLOAD_DAILY_MAX_MB`; 429 `UPLOAD_QUOTA_EXCEEDED`). Variaveis opcionais (`AWS_S3_ENDPOINT_URL`,
   `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `MEDIA_PUBLIC_BASE_URL`;
-  https em prod, todas ou nenhuma): sem elas a rota responde 503 `UPLOAD_UNAVAILABLE`.
+  https em prod, todas ou nenhuma): sem elas a rota responde 503 `UPLOAD_UNAVAILABLE`. Com o bucket
+  configurado, `logoUrl`/`imageUrl` novos precisam estar sob `{MEDIA_PUBLIC_BASE_URL}/stores/{storeId}/`.
   O bucket precisa de CORS liberando `PUT` com `Content-Type` a partir da origem do front.
 
 ## Como rodar

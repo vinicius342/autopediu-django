@@ -149,6 +149,11 @@ Legenda: `[ ]` pendente · `[x]` concluido
   prefixo `tmp/` com regra de lifecycle do R2 (ex.: expira em 1 dia) e mover/copiar para `stores/...` ao
   gravar no recurso; ou (b) job de limpeza que compara `ImageUploadGrant` antigos com as URLs gravadas em
   `Store.logo_url`/`image_url` e apaga do bucket as nao usadas (e as dos recursos excluidos).
+- [x] (F5) `imageUrl`/`logoUrl`: valor novo precisa ser https e, com `MEDIA_PUBLIC_BASE_URL` definido,
+  comecar com `{MEDIA_PUBLIC_BASE_URL}/stores/{storeId}/`. Dado legado continua aceito: o valor atual do
+  recurso e URLs ja usadas pela propria loja (ex.: imagem migrada do Firebase, duplicacao de produto). As
+  imagens legadas continuam no dominio antigo ate uma migracao para o bucket (a CSP do front precisa liberar
+  esse dominio em `CSP_IMG_ORIGINS` enquanto isso).
 - [x] (F5) Prod exige o R2 completo ou nenhum: configuracao parcial falha no boot.
 - [x] `GET /public/stores/{storeId}/menu` agregado (catalog). Devolve itens com `available=false` (o cliente
   filtra, como nas rotas públicas avulsas). Queries: 17 fixas (18 se a loja tem cidades de entrega, pois os

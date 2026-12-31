@@ -14,6 +14,7 @@ from apps.core.fields import (
     StrictIntegerField,
 )
 from apps.core.text import normalize_key
+from apps.media.services import image_url_error
 from apps.stores.models import (
     DeliveryCity,
     DeliveryNeighborhood,
@@ -101,6 +102,15 @@ class StoreProfileInputSerializer(serializers.Serializer[Any]):
     address = StrictCharField(max_length=255, required=False, allow_blank=True)
     # ausente = mantem; null = limpa; {resumeAt} = fecha ate la (D11)
     closed_for_today = ClosedForTodaySerializer(required=False, allow_null=True)
+
+    def validate_logo_url(self, value: str) -> str:
+        # https e prefixo da loja; o logo atual (mesmo legado) pode ser reenviado sem mudar.
+        store = self.context.get("store")
+        if store is not None and value:
+            error = image_url_error(store, value, store.logo_url)
+            if error:
+                raise serializers.ValidationError(error)
+        return value
 
 
 class StoreProfileSerializer(serializers.ModelSerializer[Store]):

@@ -15,6 +15,7 @@ from apps.core.fields import (
     StrictCharField,
     StrictIntegerField,
 )
+from apps.media.services import image_url_error
 
 MAX_PRICE_CENTS = 100_000_000  # R$ 1.000.000,00: folga enorme e longe do limite do int4
 MAX_SORT_ORDER = 1_000_000
@@ -54,6 +55,15 @@ class ImageUrlField(StrictCharField):
                 _URL(value)
             except Exception:
                 self.fail("invalid_url")
+            # https e prefixo da loja (o valor atual ou ja usado pela loja e mantido: dado legado).
+            store = self.context.get("store")
+            if store is not None:
+                instance = self.context.get("instance")
+                source = self.source or self.field_name or ""
+                current = getattr(instance, source, None) if instance is not None else None
+                error = image_url_error(store, value, current)
+                if error:
+                    raise serializers.ValidationError(error)
         return value
 
 
