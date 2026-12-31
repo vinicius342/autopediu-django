@@ -83,6 +83,8 @@ def test_prod_valido():
             {"MERCADOPAGO_NOTIFICATION_URL": "http://api.example.com/x"},
             "MERCADOPAGO_NOTIFICATION_URL",
         ),
+        ({"AWS_S3_ENDPOINT_URL": "http://conta.r2.example.com"}, "AWS_S3_ENDPOINT_URL"),
+        ({"MEDIA_PUBLIC_BASE_URL": "http://img.example.com"}, "MEDIA_PUBLIC_BASE_URL"),
     ],
 )
 def test_prod_invalido(overrides, fragmento):
@@ -90,6 +92,14 @@ def test_prod_invalido(overrides, fragmento):
     assert result.returncode != 0
     assert "ImproperlyConfigured" in result.stderr
     assert fragmento in result.stderr
+
+
+def test_prod_aceita_r2_https_ou_ausente():
+    result = run_prod(
+        AWS_S3_ENDPOINT_URL="https://conta.r2.example.com",
+        MEDIA_PUBLIC_BASE_URL="https://img.example.com",
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(

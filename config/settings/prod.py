@@ -7,6 +7,8 @@ from .base import (
     FRONTEND_URL,
     JWT_SIGNING_KEY,
     LOGGING,
+    MEDIA_PUBLIC_BASE_URL,
+    MEDIA_STORAGE_ENDPOINT_URL,
     MERCADOPAGO_ACCESS_TOKEN,
     MERCADOPAGO_NOTIFICATION_URL,
     MERCADOPAGO_WEBHOOK_SECRET,
@@ -54,6 +56,14 @@ if not MERCADOPAGO_WEBHOOK_SECRET:
     raise ImproperlyConfigured("MERCADOPAGO_WEBHOOK_SECRET e obrigatorio em producao.")
 if not MERCADOPAGO_NOTIFICATION_URL.startswith("https://"):
     raise ImproperlyConfigured("MERCADOPAGO_NOTIFICATION_URL deve ser uma URL https em producao.")
+
+# Imagens (R2): opcionais (sem elas o upload responde 503), mas se definidas precisam ser https.
+for _name, _url in (
+    ("AWS_S3_ENDPOINT_URL", MEDIA_STORAGE_ENDPOINT_URL),
+    ("MEDIA_PUBLIC_BASE_URL", MEDIA_PUBLIC_BASE_URL),
+):
+    if _url and not _url.startswith("https://"):
+        raise ImproperlyConfigured(f"{_name} deve ser uma URL https em producao.")
 
 ADMIN_URL = env("ADMIN_URL").strip("/") + "/"  # obrigatorio, sem padrao
 

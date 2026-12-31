@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.orders",
     "apps.billing",
     "apps.payments",
+    "apps.media",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -154,6 +155,18 @@ MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS: int = env.int(
     "MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS", default=300
 )
 
+# --- Imagens (Cloudflare R2, D3) -------------------------------------------------------------
+# Upload direto do navegador com URL PUT pre-assinada (apps.media). Tudo opcional: sem as cinco
+# variaveis o upload responde 503 UPLOAD_UNAVAILABLE e o resto da API segue normal. Credenciais SO
+# pelo ambiente. Endpoint do R2: https://<account_id>.r2.cloudflarestorage.com (regiao "auto").
+MEDIA_STORAGE_ENDPOINT_URL: str = env("AWS_S3_ENDPOINT_URL", default="").strip().rstrip("/")
+MEDIA_STORAGE_REGION: str = env("AWS_S3_REGION_NAME", default="auto").strip() or "auto"
+MEDIA_STORAGE_BUCKET: str = env("AWS_STORAGE_BUCKET_NAME", default="").strip()
+MEDIA_STORAGE_ACCESS_KEY_ID: str = env("AWS_ACCESS_KEY_ID", default="").strip()
+MEDIA_STORAGE_SECRET_ACCESS_KEY: str = env("AWS_SECRET_ACCESS_KEY", default="").strip()
+# URL publica do bucket (dominio do R2 ou CDN), usada para montar `publicUrl`.
+MEDIA_PUBLIC_BASE_URL: str = env("MEDIA_PUBLIC_BASE_URL", default="").strip().rstrip("/")
+
 # --- i18n / fuso -------------------------------------------------------------------------
 LANGUAGE_CODE = "pt-br"
 TIME_ZONE = "America/Sao_Paulo"
@@ -216,6 +229,7 @@ REST_FRAMEWORK = {
         "password_reset": "3/hour",
         "orders_poll": "40/min",
         "pix_create": "10/min",
+        "image_upload": "30/min",
         "mp_webhook": "120/min",
         "healthz": "60/min",
     },

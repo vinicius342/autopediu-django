@@ -125,7 +125,17 @@ Legenda: `[ ]` pendente · `[x]` concluido
   fica `address1`; UUID minúsculo como chave de dict não é alterado). UUID em MAIÚSCULAS ainda ganha `_`
   entre minúscula/dígito e maiúscula: `pricesBySizeId` mantém o `replace("_", "")` como rede de segurança.
   Qualquer campo futuro com dígito no nome deve ser declarado sem `_` antes do número.
-- [ ] Upload de imagem (`imageUrl` aceita só URL http/https hoje).
+- [x] Upload de imagem: `POST /uploads/images` devolve URL PUT pre-assinada do R2 (D3); o front envia o
+  arquivo direto ao bucket e grava `publicUrl` em `imageUrl`/`logoUrl` (rotas de sempre).
+- [ ] Upload: o plano (secao 9) previa upload multipart pelo backend com Pillow (reencode WebP, remocao de
+  EXIF, limite de pixels). A F5 seguiu URL pre-assinada (sem passar o arquivo pelo gunicorn); por isso o
+  servidor NAO inspeciona o conteudo: confia no `Content-Type`/tamanho assinados e o navegador so renderiza
+  a imagem via `<img>` (dominio separado do bucket). Avaliar reencode assincrono se virar problema.
+- [ ] Upload: confirmar no R2 real (nao verificado) que o `content-length` assinado e exigido (limite de
+  2 MB efetivo) e configurar o CORS do bucket (`PUT`, header `Content-Type`, origem do front).
+- [ ] Upload: `imageUrl`/`logoUrl` continuam aceitando qualquer URL http/https; avaliar restringir a
+  `MEDIA_PUBLIC_BASE_URL` + prefixo da loja. Imagens antigas/orfas nao sao apagadas do bucket (sem job de
+  limpeza; uma chave nova por envio).
 - [x] `GET /public/stores/{storeId}/menu` agregado (catalog). Devolve itens com `available=false` (o cliente
   filtra, como nas rotas públicas avulsas). Queries: 17 fixas (18 se a loja tem cidades de entrega, pois os
   bairros são uma query extra), fora as do throttle; NÃO variam com o volume de produtos/pizzas/complementos.
