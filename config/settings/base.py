@@ -184,7 +184,8 @@ STORAGES = {
 # --- CORS (lista exata; JWT em header, sem cookies) ---------------------------------------
 CORS_ALLOWED_ORIGINS: list[str] = env.list("CORS_ALLOWED_ORIGINS", default=[])
 CORS_ALLOW_CREDENTIALS = False
-CORS_EXPOSE_HEADERS = ["ETag", "X-Request-ID"]
+# Retry-After: o front le o tempo de espera do 429 (o corpo tambem traz `retryAfter`).
+CORS_EXPOSE_HEADERS = ["ETag", "X-Request-ID", "Retry-After"]
 CORS_ALLOW_HEADERS = [
     "accept",
     "authorization",
