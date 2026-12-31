@@ -18,13 +18,6 @@ R2 = {
 BODY = {"kind": "product", "contentType": "image/webp", "size": 123_456}
 
 
-@pytest.fixture
-def r2(settings):
-    for name, value in R2.items():
-        setattr(settings, name, value)
-    return settings
-
-
 def test_devolve_url_put_assinada_sob_o_prefixo_da_loja(r2, auth_client, store, monkeypatch):
     # Relogio fixo so na assinatura (o JWT do client usa a hora real).
     fixed = datetime(2026, 12, 31, 12, tzinfo=UTC)

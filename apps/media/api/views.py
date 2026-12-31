@@ -27,12 +27,23 @@ class ImageUploadView(StoreScopedMixin, APIView):
             "bucket: devolve uma URL PUT pré-assinada válida por `expiresIn` segundos. O cliente "
             "envia o arquivo com `Content-Type` igual a `contentType` e exatamente `size` bytes "
             "e depois grava `publicUrl` no recurso (`logoUrl`/`imageUrl`). Tipos: JPEG, PNG, "
-            "WebP; até 2 MB. Sem bucket configurado: 503 UPLOAD_UNAVAILABLE."
+            "WebP; até 2 MB. Cota diária por loja (quantidade e bytes declarados; padrão 100 "
+            "envios e 100 MB): acima dela, 429 UPLOAD_QUOTA_EXCEEDED com Retry-After até a "
+            "meia-noite (fuso da loja). Sem bucket configurado: 503 UPLOAD_UNAVAILABLE."
         ),
         request=ImageUploadInputSerializer,
         responses={
             201: ImageUploadSerializer,
-            503: OpenApiResponse(description="Envio de imagens não configurado."),
+            400: OpenApiResponse(description="VALIDATION_ERROR: tipo, tamanho ou kind inválido."),
+            401: OpenApiResponse(description="Sessão inválida ou expirada."),
+            403: OpenApiResponse(description="Usuário sem loja."),
+            429: OpenApiResponse(
+                description=(
+                    "RATE_LIMITED (30/min por usuário) ou UPLOAD_QUOTA_EXCEEDED (cota diária); "
+                    "Retry-After em segundos."
+                )
+            ),
+            503: OpenApiResponse(description="UPLOAD_UNAVAILABLE: envio não configurado."),
         },
     )
     def post(self, request: Request) -> Response:

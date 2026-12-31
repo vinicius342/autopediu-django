@@ -107,6 +107,8 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | Non
     headers: dict[str, str] = {}
     if isinstance(exc, exceptions.Throttled):
         headers["Retry-After"] = str(_retry_after(exc))
+    elif isinstance(exc, DomainError) and isinstance(exc.extra.get("retry_after"), int):
+        headers["Retry-After"] = str(exc.extra["retry_after"])
     if isinstance(exc, exceptions.NotAuthenticated | exceptions.AuthenticationFailed):
         auth_header = getattr(exc, "auth_header", None)
         if auth_header:

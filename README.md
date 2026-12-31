@@ -94,10 +94,11 @@ Imagens (D3, preparacao da F5):
   uma URL PUT pre-assinada (AWS Signature V4, sem SDK, valida por 5 min) para o bucket do Cloudflare R2,
   com `content-type` e `content-length` assinados, chave `stores/{storeId}/{kind}/{uuid}.{ext}` e
   `publicUrl`. O navegador envia o arquivo direto ao bucket e grava `publicUrl` em `logoUrl`/`imageUrl`.
-  So JPEG, PNG e WebP ate 2 MB; 30/min por usuario. Variaveis opcionais (`AWS_S3_ENDPOINT_URL`,
+  So JPEG, PNG e WebP ate 2 MB; 30/min por usuario e cota diaria por loja (`MEDIA_UPLOAD_DAILY_MAX_COUNT`,
+  `MEDIA_UPLOAD_DAILY_MAX_MB`; 429 `UPLOAD_QUOTA_EXCEEDED`). Variaveis opcionais (`AWS_S3_ENDPOINT_URL`,
   `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `MEDIA_PUBLIC_BASE_URL`;
-  https em prod): sem elas a rota responde 503 `UPLOAD_UNAVAILABLE`. O bucket precisa de CORS liberando
-  `PUT` com `Content-Type` a partir da origem do front.
+  https em prod, todas ou nenhuma): sem elas a rota responde 503 `UPLOAD_UNAVAILABLE`.
+  O bucket precisa de CORS liberando `PUT` com `Content-Type` a partir da origem do front.
 
 ## Como rodar
 

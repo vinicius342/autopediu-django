@@ -166,6 +166,10 @@ MEDIA_STORAGE_ACCESS_KEY_ID: str = env("AWS_ACCESS_KEY_ID", default="").strip()
 MEDIA_STORAGE_SECRET_ACCESS_KEY: str = env("AWS_SECRET_ACCESS_KEY", default="").strip()
 # URL publica do bucket (dominio do R2 ou CDN), usada para montar `publicUrl`.
 MEDIA_PUBLIC_BASE_URL: str = env("MEDIA_PUBLIC_BASE_URL", default="").strip().rstrip("/")
+# Cota diaria por loja (dia no fuso da loja): URLs autorizadas e bytes declarados. Acima: 429
+# UPLOAD_QUOTA_EXCEEDED com Retry-After ate a meia-noite.
+MEDIA_UPLOAD_DAILY_MAX_COUNT: int = env.int("MEDIA_UPLOAD_DAILY_MAX_COUNT", default=100)
+MEDIA_UPLOAD_DAILY_MAX_BYTES: int = env.int("MEDIA_UPLOAD_DAILY_MAX_MB", default=100) * 1024 * 1024
 
 # --- i18n / fuso -------------------------------------------------------------------------
 LANGUAGE_CODE = "pt-br"

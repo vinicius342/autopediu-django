@@ -8,7 +8,10 @@ from .base import (
     JWT_SIGNING_KEY,
     LOGGING,
     MEDIA_PUBLIC_BASE_URL,
+    MEDIA_STORAGE_ACCESS_KEY_ID,
+    MEDIA_STORAGE_BUCKET,
     MEDIA_STORAGE_ENDPOINT_URL,
+    MEDIA_STORAGE_SECRET_ACCESS_KEY,
     MERCADOPAGO_ACCESS_TOKEN,
     MERCADOPAGO_NOTIFICATION_URL,
     MERCADOPAGO_WEBHOOK_SECRET,
@@ -64,6 +67,20 @@ for _name, _url in (
 ):
     if _url and not _url.startswith("https://"):
         raise ImproperlyConfigured(f"{_name} deve ser uma URL https em producao.")
+# Tudo ou nada: configuracao parcial desligaria o upload em silencio (503) em producao.
+_R2_VARS = {
+    "AWS_S3_ENDPOINT_URL": MEDIA_STORAGE_ENDPOINT_URL,
+    "AWS_STORAGE_BUCKET_NAME": MEDIA_STORAGE_BUCKET,
+    "AWS_ACCESS_KEY_ID": MEDIA_STORAGE_ACCESS_KEY_ID,
+    "AWS_SECRET_ACCESS_KEY": MEDIA_STORAGE_SECRET_ACCESS_KEY,
+    "MEDIA_PUBLIC_BASE_URL": MEDIA_PUBLIC_BASE_URL,
+}
+_r2_missing = [name for name, value in _R2_VARS.items() if not value]
+if 0 < len(_r2_missing) < len(_R2_VARS):
+    raise ImproperlyConfigured(
+        "Configuracao do R2 incompleta: defina todas as variaveis ou nenhuma. Faltando: "
+        + ", ".join(_r2_missing)
+    )
 
 ADMIN_URL = env("ADMIN_URL").strip("/") + "/"  # obrigatorio, sem padrao
 

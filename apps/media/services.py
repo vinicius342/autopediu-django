@@ -7,17 +7,23 @@ URL PUT pre-assinada de curta duracao. O navegador envia o arquivo direto ao buc
 
 from __future__ import annotations
 
+import datetime as dt
+import math
 import uuid
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Count, Sum
 from django.utils import timezone
 from rest_framework import status
 
 from apps.core.exceptions import DomainError
 from apps.stores.models import Store
+from apps.stores.services.availability import STORE_TIME_ZONE
 
+from .models import ImageUploadGrant
 from .presign import presign_url
 
 CONTENT_TYPE_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
@@ -25,6 +31,7 @@ ALLOWED_KINDS = ("logo", "product", "pizza", "flavor")
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 UPLOAD_URL_EXPIRES_SECONDS = 300
 UNAVAILABLE_MESSAGE = "Envio de imagens indisponível no momento."
+QUOTA_MESSAGE = "Limite diário de envio de imagens atingido. Tente novamente amanhã."
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,42 @@ def storage_config() -> StorageConfig | None:
     )
 
 
+def _local_day_bounds(now: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
+    local = now.astimezone(STORE_TIME_ZONE)
+    start = dt.datetime.combine(local.date(), dt.time.min, tzinfo=STORE_TIME_ZONE)
+    end = dt.datetime.combine(
+        local.date() + dt.timedelta(days=1), dt.time.min, tzinfo=STORE_TIME_ZONE
+    )
+    return start, end
+
+
+def _reserve_quota(store: Store, *, kind: str, key: str, content_type: str, size: int) -> None:
+    """Registra a autorizacao dentro da cota diaria da loja. A trava na linha da loja serializa
+    pedidos simultaneos (sem isso, varios passariam juntos pelo limite)."""
+    now = timezone.now()
+    start, end = _local_day_bounds(now)
+    with transaction.atomic():
+        Store.objects.select_for_update().filter(pk=store.pk).first()
+        usage = ImageUploadGrant.objects.filter(
+            store=store, created_at__gte=start, created_at__lt=end
+        ).aggregate(count=Count("id"), total=Sum("size"))
+        count = usage["count"] or 0
+        total = usage["total"] or 0
+        if (
+            count + 1 > settings.MEDIA_UPLOAD_DAILY_MAX_COUNT
+            or total + size > settings.MEDIA_UPLOAD_DAILY_MAX_BYTES
+        ):
+            raise DomainError(
+                "UPLOAD_QUOTA_EXCEEDED",
+                QUOTA_MESSAGE,
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                retry_after=max(1, math.ceil((end - now).total_seconds())),
+            )
+        ImageUploadGrant.objects.create(
+            store=store, kind=kind, key=key, content_type=content_type, size=size, created_at=now
+        )
+
+
 def create_image_upload(store: Store, *, kind: str, content_type: str, size: int) -> ImageUpload:
     """Autoriza o envio de UMA imagem da loja. Tipo e tamanho ja validados pelo serializer;
     `content-type` e `content-length` vao assinados, entao o bucket recusa outro valor."""
@@ -87,6 +130,7 @@ def create_image_upload(store: Store, *, kind: str, content_type: str, size: int
     extension = CONTENT_TYPE_EXTENSIONS[content_type]
     # Nome novo a cada envio: a URL publica pode ficar em cache imutavel.
     key = f"stores/{store.pk}/{kind}/{uuid.uuid4().hex}.{extension}"
+    _reserve_quota(store, kind=kind, key=key, content_type=content_type, size=size)
     url = presign_url(
         method="PUT",
         scheme=config.scheme,

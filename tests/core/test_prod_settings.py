@@ -25,6 +25,14 @@ VALID_ENV = {
     "MERCADOPAGO_NOTIFICATION_URL": "https://api.example.com/api/v1/webhooks/mercadopago",
 }
 
+R2_ENV = {
+    "AWS_S3_ENDPOINT_URL": "https://conta.r2.example.com",
+    "AWS_STORAGE_BUCKET_NAME": "autopediu-img",
+    "AWS_ACCESS_KEY_ID": "AKIDEXEMPLO",
+    "AWS_SECRET_ACCESS_KEY": "s" * 40,
+    "MEDIA_PUBLIC_BASE_URL": "https://img.example.com",
+}
+
 PROGRAM = (
     "import json;"
     "from config.settings import prod as p;"
@@ -85,6 +93,11 @@ def test_prod_valido():
         ),
         ({"AWS_S3_ENDPOINT_URL": "http://conta.r2.example.com"}, "AWS_S3_ENDPOINT_URL"),
         ({"MEDIA_PUBLIC_BASE_URL": "http://img.example.com"}, "MEDIA_PUBLIC_BASE_URL"),
+        # R2 parcial: tudo ou nada
+        ({"AWS_S3_ENDPOINT_URL": "https://conta.r2.example.com"}, "R2 incompleta"),
+        ({"AWS_SECRET_ACCESS_KEY": "s" * 40}, "R2 incompleta"),
+        ({**R2_ENV, "AWS_ACCESS_KEY_ID": ""}, "Faltando: AWS_ACCESS_KEY_ID"),
+        ({**R2_ENV, "MEDIA_PUBLIC_BASE_URL": ""}, "Faltando: MEDIA_PUBLIC_BASE_URL"),
     ],
 )
 def test_prod_invalido(overrides, fragmento):
@@ -94,12 +107,9 @@ def test_prod_invalido(overrides, fragmento):
     assert fragmento in result.stderr
 
 
-def test_prod_aceita_r2_https_ou_ausente():
-    result = run_prod(
-        AWS_S3_ENDPOINT_URL="https://conta.r2.example.com",
-        MEDIA_PUBLIC_BASE_URL="https://img.example.com",
-    )
-    assert result.returncode == 0, result.stderr
+def test_prod_aceita_r2_completo_em_https_ou_ausente():
+    assert run_prod(**R2_ENV).returncode == 0
+    assert run_prod().returncode == 0
 
 
 @pytest.mark.parametrize(

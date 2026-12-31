@@ -133,11 +133,23 @@ Legenda: `[ ]` pendente · `[x]` concluido
   EXIF, limite de pixels). A F5 seguiu URL pre-assinada (sem passar o arquivo pelo gunicorn); por isso o
   servidor NAO inspeciona o conteudo: confia no `Content-Type`/tamanho assinados e o navegador so renderiza
   a imagem via `<img>` (dominio separado do bucket). Avaliar reencode assincrono se virar problema.
-- [ ] Upload: confirmar no R2 real (nao verificado) que o `content-length` assinado e exigido (limite de
-  2 MB efetivo) e configurar o CORS do bucket (`PUT`, header `Content-Type`, origem do front).
-- [ ] Upload: `imageUrl`/`logoUrl` continuam aceitando qualquer URL http/https; avaliar restringir a
-  `MEDIA_PUBLIC_BASE_URL` + prefixo da loja. Imagens antigas/orfas nao sao apagadas do bucket (sem job de
-  limpeza; uma chave nova por envio).
+- [ ] **Upload, teste OBRIGATORIO no R2 real antes do deploy (nao verificado):** com uma URL gerada por
+  `POST /uploads/images`, fazer `PUT` (1) com `Content-Length` diferente do `size` assinado e (2) com
+  `Content-Type` diferente do `contentType` assinado; os dois precisam ser recusados (403
+  `SignatureDoesNotMatch`). Se o R2 aceitar, o limite de 2 MB e o tipo deixam de valer e o upload precisa de
+  outra garantia (POST policy com `content-length-range` ou validacao depois do envio). Configurar tambem o
+  CORS do bucket (`PUT`, header `Content-Type`, origem do front).
+- [x] (F5) Cota diaria de upload por loja: `MEDIA_UPLOAD_DAILY_MAX_COUNT` (padrao 100) URLs e
+  `MEDIA_UPLOAD_DAILY_MAX_MB` (padrao 100) de bytes declarados por dia no fuso da loja; acima, 429
+  `UPLOAD_QUOTA_EXCEEDED` com `Retry-After` ate a meia-noite. Cada URL autorizada fica em `ImageUploadGrant`
+  (chave, tipo, tamanho declarado), mesmo que o arquivo nunca seja enviado. A tabela cresce sem limpeza:
+  incluir no job diario a remocao de registros antigos (ex.: 30 dias) junto com a limpeza de orfaos abaixo.
+- [ ] **Upload, imagens orfas:** cada envio grava uma chave nova e nada e apagado do bucket (troca de imagem,
+  produto excluido, URL pedida e nunca gravada no recurso). Escolher antes de crescer: (a) enviar para um
+  prefixo `tmp/` com regra de lifecycle do R2 (ex.: expira em 1 dia) e mover/copiar para `stores/...` ao
+  gravar no recurso; ou (b) job de limpeza que compara `ImageUploadGrant` antigos com as URLs gravadas em
+  `Store.logo_url`/`image_url` e apaga do bucket as nao usadas (e as dos recursos excluidos).
+- [x] (F5) Prod exige o R2 completo ou nenhum: configuracao parcial falha no boot.
 - [x] `GET /public/stores/{storeId}/menu` agregado (catalog). Devolve itens com `available=false` (o cliente
   filtra, como nas rotas públicas avulsas). Queries: 17 fixas (18 se a loja tem cidades de entrega, pois os
   bairros são uma query extra), fora as do throttle; NÃO variam com o volume de produtos/pizzas/complementos.
