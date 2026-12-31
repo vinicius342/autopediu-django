@@ -39,3 +39,25 @@ def test_trial_idempotente(db):
     assert first.pk == second.pk
     assert second.current_period_start == D(2026, 12, 1)
     assert first.trial_ends_at == D(2027, 3, 30)
+
+
+@pytest.mark.parametrize(
+    ("next_date", "today", "expected"),
+    [
+        # Ja no futuro: nao avanca.
+        (D(2027, 1, 1), D(2026, 12, 31), (D(2026, 12, 1), D(2027, 1, 1), D(2027, 1, 1))),
+        # Vence hoje: avanca um mes.
+        (D(2027, 1, 1), D(2027, 1, 1), (D(2027, 1, 1), D(2027, 2, 1), D(2027, 2, 1))),
+        # Catch-up de varios meses sem faturas extras.
+        (D(2026, 9, 1), D(2026, 12, 15), (D(2026, 12, 1), D(2027, 1, 1), D(2027, 1, 1))),
+        # Dia diferente de 1 e normalizado para o dia 1.
+        (D(2026, 11, 20), D(2026, 11, 25), (D(2026, 11, 1), D(2026, 12, 1), D(2026, 12, 1))),
+    ],
+)
+def test_advance_cycle_until_future(next_date, today, expected):
+    from apps.billing.dates import advance_cycle_until_future
+
+    cycle = advance_cycle_until_future(next_date, today)
+    assert tuple(cycle) == expected
+    # Idempotente: avancar de novo a partir do resultado nao muda nada.
+    assert advance_cycle_until_future(cycle.next_billing_date, today) == cycle

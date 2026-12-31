@@ -20,6 +20,9 @@ VALID_ENV = {
     "RESEND_API_KEY": "re_" + "x" * 20,
     "DEFAULT_FROM_EMAIL": "AutoPediu <no-reply@example.com>",
     "FRONTEND_URL": "https://app.example.com",
+    "MERCADOPAGO_ACCESS_TOKEN": "APP_USR-" + "x" * 20,
+    "MERCADOPAGO_WEBHOOK_SECRET": "w" * 40,
+    "MERCADOPAGO_NOTIFICATION_URL": "https://api.example.com/api/v1/webhooks/mercadopago",
 }
 
 PROGRAM = (
@@ -72,6 +75,14 @@ def test_prod_valido():
         ({"DEFAULT_FROM_EMAIL": "AutoPediu <no-reply@localhost>"}, "DEFAULT_FROM_EMAIL"),
         ({"DEFAULT_FROM_EMAIL": "sem-arroba"}, "DEFAULT_FROM_EMAIL"),
         ({"FRONTEND_URL": "http://app.example.com"}, "FRONTEND_URL"),
+        ({"MERCADOPAGO_ACCESS_TOKEN": ""}, "MERCADOPAGO_ACCESS_TOKEN"),
+        ({"MERCADOPAGO_ACCESS_TOKEN": "   "}, "MERCADOPAGO_ACCESS_TOKEN"),
+        ({"MERCADOPAGO_WEBHOOK_SECRET": ""}, "MERCADOPAGO_WEBHOOK_SECRET"),
+        ({"MERCADOPAGO_NOTIFICATION_URL": ""}, "MERCADOPAGO_NOTIFICATION_URL"),
+        (
+            {"MERCADOPAGO_NOTIFICATION_URL": "http://api.example.com/x"},
+            "MERCADOPAGO_NOTIFICATION_URL",
+        ),
     ],
 )
 def test_prod_invalido(overrides, fragmento):
@@ -81,7 +92,17 @@ def test_prod_invalido(overrides, fragmento):
     assert fragmento in result.stderr
 
 
-@pytest.mark.parametrize("ausente", ["DJANGO_SECRET_KEY", "JWT_SIGNING_KEY", "ADMIN_URL"])
+@pytest.mark.parametrize(
+    "ausente",
+    [
+        "DJANGO_SECRET_KEY",
+        "JWT_SIGNING_KEY",
+        "ADMIN_URL",
+        "MERCADOPAGO_ACCESS_TOKEN",
+        "MERCADOPAGO_WEBHOOK_SECRET",
+        "MERCADOPAGO_NOTIFICATION_URL",
+    ],
+)
 def test_prod_exige_variaveis(ausente):
     env = {"PYTHONPATH": str(ROOT), **{k: v for k, v in VALID_ENV.items() if k != ausente}}
     result = subprocess.run(  # noqa: S603

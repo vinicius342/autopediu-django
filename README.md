@@ -3,11 +3,11 @@
 Backend do AutoPediu: Django 5.2 LTS + DRF + PostgreSQL 16 (monólito modular), hospedado na Railway.
 Especificação completa: `docs/MIGRACAO_DJANGO.md` do repositório `autoPediu-backend`.
 
-## Estado atual: F3 (clientes e pedidos) sobre a F2
+## Estado atual: F4 (billing, Mercado Pago e jobs) sobre a F3
 
 F0 (esqueleto): settings por ambiente, `User` customizado (UUID, e-mail unico case-insensitive), envelope
 `{ok, data}` / `{ok:false, ...}` com camelCase, exception handler, middleware de `X-Request-ID`,
-`/healthz` (checa o banco), `/healthz/jobs` (stub), OpenAPI (`/api/schema/`, `/api/docs/`, `/api/redoc/`),
+`/healthz` (checa o banco), `/healthz/jobs` (saude do cron, F4), OpenAPI (`/api/schema/`, `/api/docs/`, `/api/redoc/`),
 Dockerfile, `railway.json` e CI.
 
 F1, parte 1 (models, migrations, admin basico e testes de constraints; ainda sem serializers, views,
@@ -57,6 +57,33 @@ F3 (clientes e pedidos):
   Sabor sem preco cadastrado no tamanho escolhido responde 400. O pedido carrega produtos, tamanhos,
   sabores, precos e complementos em lote (numero de consultas constante em ate 100 itens).
 
+F4 (billing, Mercado Pago e jobs):
+
+- Painel: `GET /billing` (assinatura, preco em centavos), `GET /billing/invoices?status=`,
+  `GET /billing/invoices/{id}` (com `ETag`; `If-None-Match` igual responde 304, para o polling da tela do
+  Pix), `POST /billing/invoices/generate` (fatura do mes; 201 criada, 200 se ja existe) e
+  `POST /billing/invoices/{id}/pix` (cria um Pix novo no Mercado Pago, valido por 10 min; 10/min por
+  usuario). Valores sempre em centavos; o e-mail do pagador e o da conta, com override opcional.
+- Webhook publico `POST /webhooks/mercadopago`: assinatura `x-signature` (HMAC-SHA256, comparacao em
+  tempo constante, `ts` com tolerancia de 5 min) e `x-request-id` obrigatorios; throttle proprio (120/min
+  por IP). O corpo nunca aprova nada: o pagamento e sempre consultado na API do MP e conferido contra a
+  fatura (loja, valor e moeda). A mesma notificacao assinada e processada uma vez (replay/duplicata
+  ignorados); falha do MP responde 500 para o MP reenviar. Toda chamada fica em `MpWebhookEvent`.
+- Cliente HTTP do MP isolado (`apps/payments/mercadopago/`): `httpx` com timeouts explicitos e uma
+  retentativa curta so em 5xx/erro de transporte (o POST leva `X-Idempotency-Key`). Os testes mockam a
+  rede com `respx`.
+- Loja bloqueada (`billingBlocked`) e calculada na leitura: fatura pendente/rejeitada vencida ha mais de
+  15 dias.
+- `python manage.py run_scheduled_jobs` (um unico servico cron a cada 5 min): advisory lock do Postgres
+  (execucoes simultaneas saem sem fazer nada), expiracao de Pix a cada execucao, e uma vez por dia a partir
+  das 06:00 (America/Sao_Paulo) o ciclo de cobranca (`generate_billing_invoices`) e a limpeza (tokens JWT
+  vencidos, eventos de webhook e registros de job com mais de 90 dias). Cada execucao fica em
+  `core_job_run`; job com erro e retentado na execucao seguinte (catch-up) e o comando sai com codigo
+  != 0. Comandos avulsos: `generate_billing_invoices [--date YYYY-MM-DD] [--dry-run]` e
+  `expire_pix_invoices`.
+- `GET /healthz/jobs`: 200 se o job de 5 min teve sucesso nos ultimos 15 min e o diario rodou hoje (com 1 h
+  de folga apos a hora agendada); senao 503.
+
 ## Como rodar
 
 Requisitos: Python 3.12+, [uv](https://docs.astral.sh/uv/) e um PostgreSQL acessível.
@@ -94,7 +121,14 @@ export DATABASE_URL=postgres://postgres@127.0.0.1:54329/autopediu
 
 `Dockerfile` + `railway.json` (pré-deploy: `migrate` e `createcachetable`; healthcheck `/healthz`).
 Variáveis: ver `.env.example`. Em produção `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY` (distintas),
-`DJANGO_ALLOWED_HOSTS`, `ADMIN_URL` e `DATABASE_URL` são obrigatórias.
+`DJANGO_ALLOWED_HOSTS`, `ADMIN_URL`, `DATABASE_URL`, `RESEND_API_KEY`, `DEFAULT_FROM_EMAIL`,
+`FRONTEND_URL`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET` e
+`MERCADOPAGO_NOTIFICATION_URL` (https) são obrigatórias. Use token de teste do Mercado Pago em staging.
+
+Cron: um segundo serviço na Railway com a mesma imagem e as mesmas variáveis, apontando para
+`railway.cron.json` (comando `python manage.py run_scheduled_jobs`, agenda `*/5 * * * *` em UTC, sem
+restart). No painel do Mercado Pago, configure a URL do webhook (igual a `MERCADOPAGO_NOTIFICATION_URL`)
+e copie o *signing secret* para `MERCADOPAGO_WEBHOOK_SECRET`.
 
 ## Proximos passos
 

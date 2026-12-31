@@ -18,7 +18,19 @@ class MpWebhookEvent(models.Model):
 
     class Meta:
         db_table = "payments_mp_webhook_event"
-        indexes = [models.Index(fields=["data_id"], name="ix_mp_webhook_data_id")]
+        indexes = [
+            models.Index(fields=["data_id"], name="ix_mp_webhook_data_id"),
+            models.Index(fields=["received_at"], name="ix_mp_webhook_received_at"),
+        ]
+        constraints = [
+            # Dedupe/replay: a mesma notificacao assinada (x-request-id + data.id) so e
+            # processada uma vez. Eventos com assinatura invalida ou sem id nao entram.
+            models.UniqueConstraint(
+                fields=["request_id", "data_id"],
+                condition=models.Q(signature_ok=True) & ~models.Q(data_id=""),
+                name="uq_mp_webhook_signed_event",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.data_id} ({self.result or 'sem resultado'})"

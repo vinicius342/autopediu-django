@@ -136,6 +136,16 @@ BILLING_PRICE_CENTS: int = env.int("BILLING_PRICE_CENTS", default=3999)
 TRIAL_PERIOD_MONTHS: int = env.int("TRIAL_PERIOD_MONTHS", default=3)
 # Loja bloqueada: fatura pendente/rejeitada vencida ha mais de N dias (calculado na leitura, D6).
 BILLING_BLOCK_THRESHOLD_DAYS: int = env.int("BILLING_BLOCK_THRESHOLD_DAYS", default=15)
+# Hora local (STORE_TIME_ZONE) a partir da qual o `run_scheduled_jobs` roda os jobs diarios.
+BILLING_DAILY_JOB_HOUR: int = env.int("BILLING_DAILY_JOB_HOUR", default=6)
+PIX_EXPIRATION_MINUTES: int = env.int("PIX_EXPIRATION_MINUTES", default=10)
+
+# --- Mercado Pago ----------------------------------------------------------------------------
+# Segredos SO pelo ambiente (obrigatorios em prod). Sem o segredo do webhook ele responde 503;
+# sem o token, criar Pix responde 503. `notification_url` vem do servidor, nunca do front (D16).
+MERCADOPAGO_ACCESS_TOKEN: str = env("MERCADOPAGO_ACCESS_TOKEN", default="").strip()
+MERCADOPAGO_WEBHOOK_SECRET: str = env("MERCADOPAGO_WEBHOOK_SECRET", default="").strip()
+MERCADOPAGO_NOTIFICATION_URL: str = env("MERCADOPAGO_NOTIFICATION_URL", default="").strip()
 
 # --- i18n / fuso -------------------------------------------------------------------------
 LANGUAGE_CODE = "pt-br"
@@ -198,6 +208,8 @@ REST_FRAMEWORK = {
         "auth_register": "5/hour",
         "password_reset": "3/hour",
         "orders_poll": "40/min",
+        "pix_create": "10/min",
+        "mp_webhook": "120/min",
     },
 }
 

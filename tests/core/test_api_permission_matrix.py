@@ -25,7 +25,12 @@ PUBLIC_ROUTES = {
     "public/stores/<uuid:store_id>/pizzas/<uuid:pizza_id>/flavors",
     "public/stores/<uuid:store_id>/complements",
     "public/stores/<uuid:store_id>/menu",
+    # Webhook do Mercado Pago: sem token, autenticado pela assinatura x-signature, com throttle
+    # proprio (ver WEBHOOK_LIMITS e tests/payments/test_webhook.py).
+    "webhooks/mercadopago",
 }
+WEBHOOK_LIMITS = {"webhooks/mercadopago": 120}
+WEBHOOK_ROUTES = set(WEBHOOK_LIMITS)
 
 # Rotas publicas do cliente final (autoatendimento, sem login): aceitam escrita, entao cada metodo
 # tem throttle proprio. Valor = {metodo: requisicoes aceitas antes do 429}; o throttle roda antes
@@ -97,7 +102,8 @@ def methods_of(callback: Any) -> list[str]:
 ROUTES = api_routes()
 NOT_STORE_ROUTES = PUBLIC_ROUTES | PUBLIC_CLIENT_ROUTES | PUBLIC_AUTH_ROUTES | AUTHENTICATED_ROUTES
 PRIVATE = [(r, cb) for r, cb in ROUTES if r not in NOT_STORE_ROUTES]
-PUBLIC = [(r, cb) for r, cb in ROUTES if r in PUBLIC_ROUTES]
+PUBLIC = [(r, cb) for r, cb in ROUTES if r in PUBLIC_ROUTES - WEBHOOK_ROUTES]
+WEBHOOK = [(r, cb) for r, cb in ROUTES if r in WEBHOOK_ROUTES]
 PUBLIC_CLIENT = [(r, cb) for r, cb in ROUTES if r in PUBLIC_CLIENT_ROUTES]
 PUBLIC_AUTH = [(r, cb) for r, cb in ROUTES if r in PUBLIC_AUTH_ROUTES]
 AUTHENTICATED = [(r, cb) for r, cb in ROUTES if r in AUTHENTICATED_ROUTES]
@@ -208,3 +214,24 @@ def test_rota_autenticada_sem_token_da_401(api_client, route, callback):
 @pytest.mark.parametrize(("route", "callback"), AUTHENTICATED, ids=[r for r, _ in AUTHENTICATED])
 def test_rota_autenticada_exige_is_authenticated(route, callback):
     assert IsAuthenticated in callback.cls.permission_classes, route
+
+
+@pytest.mark.parametrize(("route", "callback"), WEBHOOK, ids=[r for r, _ in WEBHOOK])
+def test_webhook_e_publico_so_aceita_post_e_exige_assinatura(api_client, route, callback):
+    assert route in PUBLIC_ROUTES
+    assert callback.cls.authentication_classes == [], route
+    assert methods_of(callback) == ["post"], route
+    response = api_client.post(concrete(route), {}, format="json")
+    # Sem token nunca e 401; sem assinatura valida e 403.
+    assert response.status_code == 403, route
+    assert response.json()["code"] == "INVALID_SIGNATURE"
+
+
+@pytest.mark.parametrize(("route", "callback"), WEBHOOK, ids=[r for r, _ in WEBHOOK])
+def test_webhook_tem_throttle_proprio(api_client, route, callback):
+    limit = WEBHOOK_LIMITS[route]
+    for i in range(limit):
+        assert api_client.post(concrete(route), {}, format="json").status_code == 403, (route, i)
+    response = api_client.post(concrete(route), {}, format="json")
+    assert response.status_code == 429, route
+    assert response.json()["code"] == "RATE_LIMITED"

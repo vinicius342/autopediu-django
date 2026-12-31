@@ -51,6 +51,9 @@ jobs:
           RESEND_API_KEY: ci-only-placeholder
           DEFAULT_FROM_EMAIL: ci@example.com
           FRONTEND_URL: https://example.com
+          MERCADOPAGO_ACCESS_TOKEN: ci-only-placeholder
+          MERCADOPAGO_WEBHOOK_SECRET: ci-only-placeholder
+          MERCADOPAGO_NOTIFICATION_URL: https://api.example.com/api/v1/webhooks/mercadopago
         run: uv run python manage.py check --deploy
       - run: uv run pytest --cov --cov-fail-under=85
       - run: uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml

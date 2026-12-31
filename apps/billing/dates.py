@@ -28,3 +28,14 @@ def cycle_for_month(date: dt.date) -> BillingCycle:
     start = date.replace(day=1)
     next_start = add_months(start, 1)
     return BillingCycle(start, next_start, next_start)
+
+
+def advance_cycle_until_future(next_billing_date: dt.date, today: dt.date) -> BillingCycle:
+    """Avanca o ciclo mes a mes ate `next_billing_date > today` (catch-up sem faturas extras).
+
+    Parte do dia 1 do mes de `next_billing_date`; idempotente (rodar de novo nao avanca mais).
+    """
+    next_date = next_billing_date.replace(day=1)
+    while next_date <= today:
+        next_date = add_months(next_date, 1)
+    return BillingCycle(add_months(next_date, -1), next_date, next_date)

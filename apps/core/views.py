@@ -19,8 +19,31 @@ def healthz(request: HttpRequest) -> JsonResponse:
 
 
 def healthz_jobs(request: HttpRequest) -> JsonResponse:
-    """Stub: na F4 reportara a ultima execucao OK de cada job (503 se atrasado)."""
-    return JsonResponse({"status": "ok", "jobs": {}})
+    """Saude do cron: ultima execucao `ok` de cada job agendado.
+
+    503 se algum job esta atrasado (o de 5 em 5 min sem `ok` ha 15 min; o diario sem `ok` do dia
+    depois da hora agendada + 1 h) ou se o banco nao responde. Sem dados sensiveis.
+    """
+    from apps.core.scheduler import jobs_health
+
+    try:
+        health = jobs_health()
+    except Exception:
+        logger.exception("healthz_jobs: banco indisponivel")
+        return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
+    jobs = {
+        name: {
+            "healthy": item["healthy"],
+            "lastSuccessAt": item["last_success_at"],
+            "lastStatus": item["last_status"],
+            "lastRunKey": item["last_run_key"],
+        }
+        for name, item in health.items()
+    }
+    healthy = all(item["healthy"] for item in health.values())
+    return JsonResponse(
+        {"status": "ok" if healthy else "stale", "jobs": jobs}, status=200 if healthy else 503
+    )
 
 
 def not_found(request: HttpRequest, exception: Exception | None = None) -> JsonResponse:

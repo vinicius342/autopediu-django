@@ -103,6 +103,9 @@ def envelope_postprocessing_hook(
             for status, response in list(responses.items()):
                 if str(status).startswith("2"):
                     _wrap_success(response)
+                elif str(status)[0] in "45" and not response.get("content"):
+                    # Erro declarado so com descricao (OpenApiResponse): corpo e o envelope.
+                    response["content"] = {"application/json": {"schema": ERROR_REF}}
 
             authenticated = any(operation.get("security", []))
             if "requestBody" in operation:

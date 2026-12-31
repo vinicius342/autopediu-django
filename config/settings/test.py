@@ -15,6 +15,12 @@ environ.Env.read_env(Path(__file__).resolve().parent.parent.parent / ".env", ove
 os.environ.setdefault("DJANGO_SECRET_KEY", "test-only-insecure-secret-key")
 os.environ.setdefault("JWT_SIGNING_KEY", "test-only-insecure-jwt-signing-key")
 os.environ.setdefault("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/autopediu")
+# Mercado Pago: valores falsos; os testes nunca chamam a rede (respx).
+os.environ.setdefault("MERCADOPAGO_ACCESS_TOKEN", "TEST-only-access-token")
+os.environ.setdefault("MERCADOPAGO_WEBHOOK_SECRET", "test-only-webhook-secret")
+os.environ.setdefault(
+    "MERCADOPAGO_NOTIFICATION_URL", "https://api.example.com/api/v1/webhooks/mercadopago"
+)
 
 from .base import *  # noqa: F403
 

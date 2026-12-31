@@ -103,3 +103,13 @@ def revoke_all_refresh_tokens(user: User) -> int:
         [BlacklistedToken(token=t) for t in pending], ignore_conflicts=True
     )
     return len(pending)
+
+
+def flush_expired_tokens(now: Any = None) -> int:
+    """Mesmo efeito do `flushexpiredtokens` do simplejwt (apaga os `OutstandingToken` vencidos e,
+    em cascata, a blacklist deles); devolve quantos foram apagados. Job diario (F4)."""
+    from django.utils import timezone
+
+    expired = OutstandingToken.objects.filter(expires_at__lte=now or timezone.now())
+    _, per_model = expired.delete()
+    return per_model.get(OutstandingToken._meta.label, 0)

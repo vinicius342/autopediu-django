@@ -7,12 +7,6 @@ def test_healthz_ok(client):
     assert response.json() == {"status": "ok", "database": "ok"}
 
 
-def test_healthz_jobs_stub(client):
-    response = client.get("/healthz/jobs")
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
-
-
 def test_healthz_sem_banco_retorna_503(client, monkeypatch):
     class BrokenConnection:
         def cursor(self):

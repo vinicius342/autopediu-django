@@ -91,12 +91,17 @@ class Invoice(UUIDPrimaryKeyModel, TimestampedModel):
                 condition=models.Q(status="pending"),
                 name="ix_invoice_pix_expiry_pending",
             ),
-            models.Index(fields=["payment_id_mp"], name="ix_invoice_payment_id_mp"),
         ]
         constraints = [
             # Uma fatura por loja/mes em qualquer status (fecha a corrida job x geracao manual).
             models.UniqueConstraint(
                 fields=["store", "reference_month"], name="uq_invoice_store_month"
+            ),
+            # Um pagamento do MP pertence a uma unica fatura (o indice tambem serve a busca).
+            models.UniqueConstraint(
+                fields=["payment_id_mp"],
+                condition=models.Q(payment_id_mp__isnull=False),
+                name="uq_invoice_payment_id_mp",
             ),
             models.CheckConstraint(
                 condition=models.Q(amount_cents__gt=0), name="ck_invoice_amount_gt_0"

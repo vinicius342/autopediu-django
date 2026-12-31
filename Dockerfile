@@ -23,6 +23,8 @@ RUN DJANGO_SECRET_KEY=collectstatic-placeholder-secret-key-0123456789 \
     JWT_SIGNING_KEY=collectstatic-placeholder-jwt-key-9876543210 ADMIN_URL=admin/ \
     RESEND_API_KEY=build-placeholder DEFAULT_FROM_EMAIL=build@example.com \
     FRONTEND_URL=https://example.com \
+    MERCADOPAGO_ACCESS_TOKEN=build-placeholder MERCADOPAGO_WEBHOOK_SECRET=build-placeholder \
+    MERCADOPAGO_NOTIFICATION_URL=https://example.com/api/v1/webhooks/mercadopago \
     DJANGO_ALLOWED_HOSTS=localhost DATABASE_URL=sqlite:////tmp/build.sqlite3 \
     python manage.py collectstatic --noinput
 

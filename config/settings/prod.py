@@ -7,6 +7,9 @@ from .base import (
     FRONTEND_URL,
     JWT_SIGNING_KEY,
     LOGGING,
+    MERCADOPAGO_ACCESS_TOKEN,
+    MERCADOPAGO_NOTIFICATION_URL,
+    MERCADOPAGO_WEBHOOK_SECRET,
     RESEND_API_KEY,
     SECRET_KEY,
     env,
@@ -43,6 +46,14 @@ if not FRONTEND_URL.startswith("https://"):
     raise ImproperlyConfigured("FRONTEND_URL deve ser https em producao (link de reset de senha).")
 
 EMAIL_BACKEND = "apps.core.email.ResendEmailBackend"
+
+# Mercado Pago (F4): web e cron usam a mesma imagem e as mesmas variaveis.
+if not MERCADOPAGO_ACCESS_TOKEN:
+    raise ImproperlyConfigured("MERCADOPAGO_ACCESS_TOKEN e obrigatorio em producao.")
+if not MERCADOPAGO_WEBHOOK_SECRET:
+    raise ImproperlyConfigured("MERCADOPAGO_WEBHOOK_SECRET e obrigatorio em producao.")
+if not MERCADOPAGO_NOTIFICATION_URL.startswith("https://"):
+    raise ImproperlyConfigured("MERCADOPAGO_NOTIFICATION_URL deve ser uma URL https em producao.")
 
 ADMIN_URL = env("ADMIN_URL").strip("/") + "/"  # obrigatorio, sem padrao
 

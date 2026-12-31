@@ -43,11 +43,17 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Dockerfile de um estagio so; avaliar multi-stage e fixar actions do CI por SHA.
 - [ ] Dependabot: avaliar os PRs de actions (checkout, setup-python, setup-uv) conforme o CI.
 
+- [ ] Criar o servico cron na Railway (mesma imagem/variaveis, config `railway.cron.json`) e validar em
+  staging: execucao a cada 5 min, `core_job_run` registrando e `/healthz/jobs` 200. Nao usar `/healthz/jobs`
+  como healthcheck do web (responde 503 enquanto o cron nao rodou).
+
 ## Services da F1 (deixados de fora dos models de proposito)
 
-- [ ] `MpWebhookEvent`: dedupe por `(request_id, data_id)`; decidir entre constraint unica e checagem no service.
-- [ ] `Invoice.payment_id_mp`: unicidade parcial (`WHERE payment_id_mp IS NOT NULL`).
-- [ ] Consistencia de loja `Invoice.store == Invoice.subscription.store` (validar no service).
+- [x] `MpWebhookEvent`: dedupe por `(request_id, data_id)` com UNIQUE parcial (`signature_ok` e `data_id` nao
+  vazio) + reserva no service (evento com erro ou travado ha mais de 2 min pode ser retomado) (F4).
+- [x] `Invoice.payment_id_mp`: UNIQUE parcial (`WHERE payment_id_mp IS NOT NULL`), substitui o indice simples (F4).
+- [x] Consistencia de loja `Invoice.store == Invoice.subscription.store`: `create_invoice` usa sempre a loja da
+  assinatura (F4).
 - [ ] Integridade loja x categoria/pizza/tamanho/sabor e vinculos M2M de complemento: validar nos services.
 - [ ] Fluxo de excluir conta / LGPD: `Store` e protegida por `Order` e `Invoice`; exige service que
   anonimiza/arquiva (ver `anonymize_customers`, F6).
@@ -73,7 +79,8 @@ Legenda: `[ ]` pendente · `[x]` concluido
   (F5) precisa guardar o par devolvido. `password/reset/confirm` tambem revoga todas as sessoes.
 - [ ] Reuso de refresh ja rotacionado so responde 401; nao revoga a familia inteira (deteccao de roubo).
   Avaliar na F6 junto com o cookie `httpOnly` (D2).
-- [ ] `OutstandingToken` cresce a cada login/refresh; agendar `flushexpiredtokens` no `run_scheduled_jobs` (F4).
+- [x] `OutstandingToken` cresce a cada login/refresh: a limpeza diaria do `run_scheduled_jobs` apaga os vencidos
+  (mesmo efeito do `flushexpiredtokens`) (F4).
 - [ ] Reset: o tempo de resposta difere entre e-mail existente (envia) e inexistente (nao envia); ver o
   item de envio sincrono abaixo. Mover para fila/thread se o volume ou o risco justificar.
 - [ ] Cadastro revela e-mail ja usado (`EMAIL_IN_USE`, por contrato); a protecao e o throttle de 5/h por IP.
@@ -206,3 +213,50 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Concorrencia de PATCH/DELETE de pedido tem so a garantia do UPDATE atomico (`touch_update`); sem teste
   de corrida proprio.
 - [ ] Throttles publicos dependem de `NUM_PROXIES` correto (ver IP real atras do proxy).
+
+## Billing, Mercado Pago e jobs (F4)
+
+- [x] Rotas `GET /billing`, `GET /billing/invoices[/{id}]` (ETag/304), `POST /billing/invoices/generate`,
+  `POST /billing/invoices/{id}/pix`, webhook `POST /webhooks/mercadopago`, `run_scheduled_jobs`,
+  `/healthz/jobs`, comandos `generate_billing_invoices` e `expire_pix_invoices`.
+- [ ] **Nao verificado com o Mercado Pago real:** criar Pix no sandbox (formato de `date_of_expiration`,
+  metadata devolvida em snake_case com `store_id`, `currency_id` BRL) e webhook sandbox aprovando a fatura
+  (formato real de `x-signature`/`x-request-id`). Os testes usam respostas montadas a partir da
+  documentacao e do backend anterior.
+- [ ] Dedupe/replay usa `(x-request-id, data.id)`. Confirmar no sandbox se o MP repete o `x-request-id` nas
+  retentativas; se nao repetir, a dedupe so barra replay, e o processamento continua idempotente (fatura
+  travada com `select_for_update`, aprovacao repetida nao muda nada).
+- [ ] Conferencia do pagamento antes de qualquer mudanca: `metadata.store_id` igual a loja da fatura
+  (obrigatorio; pagamento sem ele e ignorado), `transaction_amount` igual ao valor da fatura e
+  `currency_id = BRL`. Divergencia responde 200 `processed:false` e fica no evento (`store_mismatch`,
+  `amount_mismatch`, `currency_mismatch`).
+- [ ] Desvios conscientes do backend anterior no webhook: resposta no envelope `{ok, data:{processed, ...}}`
+  (o MP so olha o status); pagamento inexistente no MP (404) responde 200 ignorado em vez de 500; tipo
+  diferente de `payment` e ignorado sem consultar o MP; `ts` ate 5 min no futuro tambem e aceito
+  (relogio adiantado).
+- [ ] Segundo Pix pago para fatura ja aprovada: mantem o primeiro pagamento e loga
+  `mp_webhook_double_payment` (estorno manual). Estorno/chargeback (`refunded`, `charged_back`) de fatura
+  aprovada e ignorado como notificacao antiga (comportamento herdado); avaliar reabrir a fatura.
+- [ ] Throttle do webhook (120/min por IP, escopo `mp_webhook`) foi adicionado alem do plano (que previa
+  sem throttle); o MP envia de poucos IPs. Eventos com assinatura invalida tambem sao gravados (auditoria),
+  limitados pelo throttle e pela retencao de 90 dias.
+- [ ] Criar Pix trava a fatura durante a chamada ao MP (POST com timeout 10 s, connect 3 s, uma retentativa
+  em 5xx/transporte com a mesma `X-Idempotency-Key`: pior caso ~20 s, dentro do `--timeout 30` do
+  gunicorn). Throttle `pix_create` 10/min por usuario. MP fora do ar: 502 `MP_UNAVAILABLE`.
+- [ ] Mensagens herdadas mantidas por paridade ("Billing nao encontrado para o restaurante.", "Conta em
+  periodo de teste ate AAAA-MM-DD." etc.); "Fatura (billingInvoice) nao encontrada." virou "Fatura nao
+  encontrada." e o erro do SDK nao vaza mais (502 generico).
+- [ ] Front (F5): rotas novas; valores em centavos (`price`, `amount`); `paymentIdMP` mantido;
+  `GET /billing` sem assinatura responde 404 (antes `data: null`); `POST /billing/invoices/generate`
+  responde 201/200 com `invoiceId`; nao enviar `notificationUrl`; `payerEmail` opcional; resposta do Pix
+  so em `data` (sem campos na raiz nem `message`); polling da fatura com `If-None-Match`.
+- [ ] Job diario com erro em alguma loja fica `error` no `core_job_run` e e retentado a cada 5 min no resto
+  do dia (as demais lojas ja processadas sao puladas); um erro permanente gera log repetido ate ser
+  corrigido. Erro numa loja desfaz tambem o fim do trial dela (o backend anterior gravava o fim do trial
+  mesmo se a fatura falhasse).
+- [ ] `core_job_run` do job de 5 min: ~288 linhas/dia (~26 mil em 90 dias, removidas pela limpeza diaria).
+- [ ] Fatura `rejected` (Pix expirado) continua bloqueando a loja apos 15 dias do vencimento original; o
+  vencimento nao e renovado ao gerar outro Pix (herdado). D14 mantido: sem cobranca retroativa nem
+  renovacao automatica.
+- [ ] `/healthz/jobs` e publico (so nomes dos jobs, status e horarios); decidir junto com a exposicao de
+  `/api/docs/` em producao.

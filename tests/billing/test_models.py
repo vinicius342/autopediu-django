@@ -99,7 +99,6 @@ def test_indices_declarados_incluem_parcial_de_expiracao_pix():
     assert {
         "ix_invoice_store_status_due",
         "ix_invoice_pix_expiry_pending",
-        "ix_invoice_payment_id_mp",
     } <= set(names)
     assert names["ix_invoice_pix_expiry_pending"].condition is not None
 
