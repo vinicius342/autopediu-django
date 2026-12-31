@@ -49,8 +49,13 @@ F3 (clientes e pedidos):
   complementos, pizza meio a meio, area de entrega e `PRICE_CHANGED` (409 com o total atual). Dinheiro em
   centavos; transicoes de status livres; `adjustment` de pagamento nao altera o total.
 - `Pizza.available=false` desliga a pizza inteira (tamanhos e sabores) no pedido e no cardapio publico.
-- Cliente publico sem token: identificado pelo `customerId` e pelo lookup por telefone; mitigado por
-  throttles por IP e por telefone (ver `docs/pendencias.md`).
+- Cliente publico sem token: o telefone funciona como credencial (quem o conhece obtem o `customerId`
+  pelo lookup e, com ele, le enderecos e pedidos). Risco aceito; limitado por throttles (lookup, criar e
+  editar cliente dividem 10/min por loja + telefone; criar pedido 5/min por loja + cliente, e 10/min por
+  IP). Ver `docs/pendencias.md`.
+- Reenviar o `clientRequestId` de um pedido removido pela loja responde 409 `ORDER_ALREADY_DELETED`.
+  Sabor sem preco cadastrado no tamanho escolhido responde 400. O pedido carrega produtos, tamanhos,
+  sabores, precos e complementos em lote (numero de consultas constante em ate 100 itens).
 
 ## Como rodar
 

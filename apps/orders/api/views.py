@@ -28,6 +28,7 @@ from .serializers import (
     OrderChangesQuerySerializer,
     OrderChangesSerializer,
     OrderCreateDocSerializer,
+    OrderErrorSerializer,
     OrderListQuerySerializer,
     OrderSerializer,
     OrderUpdateInputSerializer,
@@ -45,13 +46,19 @@ class PublicOrderCreateView(FailFastThrottleMixin, PublicView):
         description=(
             "Cria o pedido. Itens, endereço, frete e total são recalculados no servidor; preços "
             "enviados são ignorados. `clientRequestId` torna o reenvio idempotente (devolve o "
-            "mesmo pedido com 201; outro cliente ou outro conteúdo: 409 ORDER_INVALID). Erros: "
+            "mesmo pedido com 201; outro cliente ou outro conteúdo: 409 ORDER_INVALID; pedido já "
+            "removido: 409 ORDER_ALREADY_DELETED). Erros: "
             "400 ORDER_INVALID, STORE_CLOSED, PAYMENT_METHOD_UNAVAILABLE, CATEGORY_UNAVAILABLE; "
             "403 STORE_BLOCKED; 409 PRICE_CHANGED (com o `total` do servidor). Mensagem de erro no "
             "campo `error`."
         ),
         request=OrderCreateDocSerializer,
-        responses={201: OrderSerializer},
+        responses={
+            201: OrderSerializer,
+            400: OrderErrorSerializer,
+            403: OrderErrorSerializer,
+            409: OrderErrorSerializer,
+        },
     )
     def post(self, request: Request, store_id: UUID) -> Response:
         store = get_object_or_404(store_selectors.store_profile_queryset(), pk=store_id)

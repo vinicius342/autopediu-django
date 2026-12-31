@@ -109,3 +109,62 @@ def test_leituras_de_enderecos_usam_a_cota_anonima_geral(store):
 @pytest.fixture(autouse=True)
 def _clean(db):
     cache.clear()
+
+
+# --- B1: criar/editar cliente nao contornam a cota por telefone do lookup ------------------------
+
+
+def test_post_customers_divide_a_cota_do_telefone_com_o_lookup(store):
+    client = APIClient()
+    cache.clear()
+    for i in range(10):
+        response = post(
+            client, store, CUSTOMERS, {"name": "N", "phoneNumber": "11999990001"}, f"10.5.0.{i}"
+        )
+        assert response.status_code in (200, 201), i
+    blocked = post(
+        client, store, CUSTOMERS, {"name": "N", "phoneNumber": "11999990001"}, "10.5.9.9"
+    )
+    assert blocked.status_code == 429
+    # o lookup do mesmo telefone tambem ja esta barrado (cota compartilhada), outro telefone nao
+    assert (
+        post(client, store, LOOKUP, {"phoneNumber": "(11) 99999-0001"}, "10.5.9.8").status_code
+        == 429
+    )
+    assert (
+        post(client, store, LOOKUP, {"phoneNumber": "11999990002"}, "10.5.9.8").status_code == 200
+    )
+
+
+def test_enumeracao_por_post_nao_cria_clientes_alem_da_cota(store):
+    from apps.customers.models import Customer
+
+    client = APIClient()
+    cache.clear()
+    for i in range(30):
+        post(client, store, CUSTOMERS, {"name": "N", "phoneNumber": "11999990001"}, f"10.6.0.{i}")
+    assert Customer.objects.filter(store=store).count() == 1
+
+
+def test_patch_conta_na_cota_do_telefone_novo(store):
+    client = APIClient()
+    cache.clear()
+    owner = CustomerFactory(store=store, phone_number="11999990001")
+    mine = CustomerFactory(store=store, phone_number="11999990009")
+    url = CUSTOMERS.format(store.pk) + f"/{mine.pk}"
+    for i in range(10):
+        response = client.patch(
+            url, {"phoneNumber": "11999990001"}, format="json", HTTP_X_FORWARDED_FOR=f"10.7.0.{i}"
+        )
+        assert response.status_code == 409, i
+        assert response.json()["code"] == "CUSTOMER_PHONE_IN_USE"
+    blocked = client.patch(
+        url, {"phoneNumber": "11999990001"}, format="json", HTTP_X_FORWARDED_FOR="10.7.9.9"
+    )
+    assert blocked.status_code == 429
+    mine.refresh_from_db()
+    owner.refresh_from_db()
+    assert mine.phone_number == "11999990009"
+    # editar so o nome (sem telefone) nao consome a cota por telefone
+    ok = client.patch(url, {"name": "Novo"}, format="json", HTTP_X_FORWARDED_FOR="10.7.9.9")
+    assert ok.status_code == 200

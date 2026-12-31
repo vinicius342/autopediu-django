@@ -42,6 +42,17 @@ class OrderFingerprintConflictError(OrderConflictError):
         super().__init__("clientRequestId reutilizado com outro conteúdo.")
 
 
+class OrderAlreadyDeletedError(OrderError):
+    """Reenvio de um `clientRequestId` cujo pedido o lojista ja removeu."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Este pedido foi removido pela loja. Gere um novo pedido.",
+            code="ORDER_ALREADY_DELETED",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
 class PaymentMethodUnavailableError(OrderError):
     def __init__(self, payment_method: str, accepted_payment_methods: list[str]) -> None:
         super().__init__(

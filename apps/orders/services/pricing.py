@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from apps.catalog.models import PizzaFlavor, PizzaSize, Product
+from apps.catalog.models import PizzaSize, Product
 from apps.catalog.services.complement_rules import (
+    ComplementCatalog,
     ComplementSelectionError,
     PricedComplements,
     precheck_complements,
@@ -35,6 +36,7 @@ MAX_ITEMS = 100
 MAX_ITEM_QUANTITY = 99
 MAX_FLAVORS = 10
 MAX_OBSERVATIONS = 500
+MAX_TOTAL_CENTS = 2_147_483_647  # coluna int4
 DELIVERY_TYPES = ("pickup", "delivery")
 
 # `pizza-size-<uuid do tamanho>-flavors-<quantidade de sabores>` (id sintetico do front).
@@ -136,51 +138,60 @@ def _complements_payload(priced: PricedComplements) -> list[dict[str, Any]]:
 
 
 def _price_complements(
-    store: Store, spec: ItemSpec, **links: uuid.UUID | None
+    lookups: _Lookups, spec: ItemSpec, **links: uuid.UUID | None
 ) -> PricedComplements:
     try:
-        return price_complements(store.pk, spec.raw.get("complements"), **links)
+        return price_complements(
+            lookups.store.pk,
+            spec.raw.get("complements"),
+            catalog=lookups.complement_catalog(),
+            **links,
+        )
     except ComplementSelectionError as exc:
         raise OrderInvalidError(str(exc)) from None
 
 
 class _Lookups:
-    """Leituras do pedido com cache por requisicao (o mesmo produto/sabor repete nos itens)."""
+    """Leituras do pedido em LOTE (queries fixas, qualquer que seja o numero de itens).
 
-    def __init__(self, store: Store) -> None:
+    `load` busca produtos, tamanhos, sabores e precos de todos os itens de uma vez; os
+    complementos aplicaveis tambem (um lote, na primeira vez que algum item os usa)."""
+
+    def __init__(self, store: Store, specs: list[ItemSpec]) -> None:
         self.store = store
-        self._products: dict[uuid.UUID, Product | None] = {}
-        self._sizes: dict[uuid.UUID, PizzaSize | None] = {}
-        self._flavors: dict[uuid.UUID, PizzaFlavor | None] = {}
+        store_id = store.pk
+        self.products = selectors.products_by_id(
+            store_id, {s.product_id for s in specs if s.product_id}
+        )
+        self.sizes = selectors.pizza_sizes_by_id(store_id, {s.size_id for s in specs if s.size_id})
+        flavor_ids = {f for s in specs for f in s.flavor_ids}
+        self.flavors = selectors.flavors_by_id(store_id, flavor_ids)
+        self.prices = selectors.flavor_prices(flavor_ids, {s.size_id for s in specs if s.size_id})
+        self._catalog: ComplementCatalog | None = None
 
-    def product(self, product_id: uuid.UUID) -> Product | None:
-        if product_id not in self._products:
-            self._products[product_id] = selectors.find_product(self.store.pk, product_id)
-        return self._products[product_id]
-
-    def size(self, size_id: uuid.UUID) -> PizzaSize | None:
-        if size_id not in self._sizes:
-            self._sizes[size_id] = selectors.find_pizza_size(self.store.pk, size_id)
-        return self._sizes[size_id]
-
-    def flavor(self, flavor_id: uuid.UUID) -> PizzaFlavor | None:
-        if flavor_id not in self._flavors:
-            self._flavors[flavor_id] = selectors.find_flavor(self.store.pk, flavor_id)
-        return self._flavors[flavor_id]
+    def complement_catalog(self) -> ComplementCatalog:
+        if self._catalog is None:
+            self._catalog = ComplementCatalog(
+                self.store.pk,
+                pizza_ids={s.pizza_id for s in self.sizes.values()},
+                product_ids=set(self.products),
+                category_ids={p.category_id for p in self.products.values()},
+            )
+        return self._catalog
 
 
 def _price_pizza_item(
     lookups: _Lookups, spec: ItemSpec, quantity: int, observations: str
 ) -> PricedItem:
     assert spec.size_id is not None and spec.flavor_qty is not None  # noqa: S101 (ja decidido)
-    size = lookups.size(spec.size_id)
+    size = lookups.sizes.get(spec.size_id)
     if size is None or not size.available:
         raise OrderInvalidError("Tamanho de pizza inexistente ou indisponível.")
     # D7: pizza desligada desliga tamanhos e sabores junto.
     if not size.pizza.available:
         raise OrderInvalidError("Pizza inexistente ou indisponível.")
 
-    complements = _price_complements(lookups.store, spec, pizza_id=size.pizza_id)
+    complements = _price_complements(lookups, spec, pizza_id=size.pizza_id)
 
     flavor_qty = spec.flavor_qty
     if flavor_qty not in (size.available_flavor_quantities or [1]):
@@ -196,10 +207,13 @@ def _price_pizza_item(
     flavors_unit = 0
     flavors: list[dict[str, str]] = []
     for flavor_id in spec.flavor_ids:
-        flavor = lookups.flavor(flavor_id)
+        flavor = lookups.flavors.get(flavor_id)
         if flavor is None or not flavor.available or flavor.pizza_id != size.pizza_id:
             raise OrderInvalidError("Sabor inexistente ou indisponível.")
-        flavors_unit += selectors.flavor_price_cents(flavor.pk, size.pk) // flavor_qty
+        price = lookups.prices.get((flavor.pk, size.pk))
+        if price is None:
+            raise OrderInvalidError("Sabor indisponível neste tamanho.")
+        flavors_unit += price // flavor_qty
         flavors.append({"id": str(flavor.pk), "name": flavor.name})
 
     plural = "es" if flavor_qty > 1 else ""
@@ -223,7 +237,7 @@ def _price_common_item(
     lookups: _Lookups, spec: ItemSpec, quantity: int, observations: str, now: datetime
 ) -> PricedItem:
     assert spec.product_id is not None  # noqa: S101 (ja decidido)
-    product = lookups.product(spec.product_id)
+    product = lookups.products.get(spec.product_id)
     if product is None or not product.available:
         raise OrderInvalidError("Produto inexistente ou indisponível.")
 
@@ -238,9 +252,7 @@ def _price_common_item(
     if not is_category_available_now(category.available_days, now):
         raise CategoryUnavailableError(str(spec.raw["product_id"]), str(category.pk), category.name)
 
-    complements = _price_complements(
-        lookups.store, spec, product_id=product.pk, category_id=category.pk
-    )
+    complements = _price_complements(lookups, spec, product_id=product.pk, category_id=category.pk)
     return PricedItem(
         product_ref=spec.product_ref,
         product=product,
@@ -293,7 +305,7 @@ def price_order(
     if delivery_type not in DELIVERY_TYPES:
         raise OrderInvalidError("Tipo de entrega inválido.")
 
-    lookups = _Lookups(store)
+    lookups = _Lookups(store, specs)
     items = [_price_item(lookups, spec, now) for spec in specs]
     items_total = sum(item.total_cents for item in items)
 
@@ -303,12 +315,14 @@ def price_order(
         address, fee = _delivery(store, customer, raw)
 
     total = items_total + fee
+    if total > MAX_TOTAL_CENTS:
+        raise OrderInvalidError("O total do pedido excede o limite permitido.")
     sent = raw.get("total")
-    if (
-        isinstance(sent, int | float)
-        and not isinstance(sent, bool)
-        and math.isfinite(sent)
-        and js_round(sent) != total
-    ):
+    if isinstance(sent, bool) or not isinstance(sent, int | float):
+        sent = None
+    # int (mesmo gigante) compara direto; float so se for finito (NaN/Infinity sao ignorados).
+    if isinstance(sent, int) and sent != total:
+        raise PriceChangedError(total)
+    if isinstance(sent, float) and math.isfinite(sent) and js_round(sent) != total:
         raise PriceChangedError(total)
     return PricedOrder(items, items_total, fee, total, address)

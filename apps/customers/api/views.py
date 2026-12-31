@@ -53,8 +53,9 @@ class CustomerLookupView(FailFastThrottleMixin, PublicView):
         return Response(None if customer is None else CustomerSerializer(customer).data)
 
 
-class CustomerCreateView(PublicView):
-    throttle_classes = [CustomerWriteThrottle]
+class CustomerCreateView(FailFastThrottleMixin, PublicView):
+    # O telefone novo conta na mesma cota do lookup: 201/200 nao viram oraculo de enumeracao.
+    throttle_classes = [CustomerWriteThrottle, CustomerLookupPhoneThrottle]
 
     @extend_schema(
         operation_id="public_customer_create",
@@ -81,8 +82,9 @@ class CustomerCreateView(PublicView):
         return Response(CustomerSerializer(customer).data, status=code)
 
 
-class CustomerDetailView(PublicView):
-    throttle_classes = [CustomerWriteThrottle]
+class CustomerDetailView(FailFastThrottleMixin, PublicView):
+    # Telefone novo (loja + telefone) na cota do lookup: 409 nao enumera telefones.
+    throttle_classes = [CustomerWriteThrottle, CustomerLookupPhoneThrottle]
 
     @extend_schema(
         operation_id="public_customer_update",

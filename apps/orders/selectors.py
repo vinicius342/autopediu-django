@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
 from uuid import UUID
 
@@ -22,28 +23,28 @@ CHANGES_OVERLAP_SECONDS = 5
 # --- Leituras para precificar o pedido (sempre escopadas pela loja) -----------------------------
 
 
-def find_product(store_id: UUID, product_id: UUID) -> Product | None:
-    return (
-        Product.objects.filter(pk=product_id, store_id=store_id).select_related("category").first()
-    )
+def products_by_id(store_id: UUID, ids: Collection[UUID]) -> dict[UUID, Product]:
+    queryset = Product.objects.filter(pk__in=ids, store_id=store_id).select_related("category")
+    return {p.pk: p for p in queryset}
 
 
-def find_pizza_size(store_id: UUID, size_id: UUID) -> PizzaSize | None:
-    return PizzaSize.objects.filter(pk=size_id, store_id=store_id).select_related("pizza").first()
+def pizza_sizes_by_id(store_id: UUID, ids: Collection[UUID]) -> dict[UUID, PizzaSize]:
+    queryset = PizzaSize.objects.filter(pk__in=ids, store_id=store_id).select_related("pizza")
+    return {s.pk: s for s in queryset}
 
 
-def find_flavor(store_id: UUID, flavor_id: UUID) -> PizzaFlavor | None:
-    return PizzaFlavor.objects.filter(pk=flavor_id, store_id=store_id).first()
+def flavors_by_id(store_id: UUID, ids: Collection[UUID]) -> dict[UUID, PizzaFlavor]:
+    return {f.pk: f for f in PizzaFlavor.objects.filter(pk__in=ids, store_id=store_id)}
 
 
-def flavor_price_cents(flavor_id: UUID, size_id: UUID) -> int:
-    """Preco do sabor no tamanho; sem preco cadastrado conta 0."""
-    price = (
-        PizzaFlavorPrice.objects.filter(flavor_id=flavor_id, size_id=size_id)
-        .values_list("price_cents", flat=True)
-        .first()
-    )
-    return price or 0
+def flavor_prices(
+    flavor_ids: Collection[UUID], size_ids: Collection[UUID]
+) -> dict[tuple[UUID, UUID], int]:
+    """Preco por (sabor, tamanho); par sem preco cadastrado nao aparece (sabor indisponivel)."""
+    rows = PizzaFlavorPrice.objects.filter(
+        flavor_id__in=flavor_ids, size_id__in=size_ids
+    ).values_list("flavor_id", "size_id", "price_cents")
+    return {(flavor, size): price for flavor, size, price in rows}
 
 
 def find_store_customer(store_id: UUID, customer_id: UUID) -> Customer | None:

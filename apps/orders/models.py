@@ -84,6 +84,11 @@ class Order(UUIDPrimaryKeyModel, TimestampedModel):
             models.Index(fields=["store", "-created_at"], name="ix_order_store_created"),
             models.Index(fields=["store", "updated_at"], name="ix_order_store_updated"),
             models.Index(fields=["customer", "-created_at"], name="ix_order_customer_created"),
+            models.Index(
+                fields=["store", "deleted_at"],
+                condition=models.Q(deleted_at__isnull=False),
+                name="ix_order_store_deleted",
+            ),
         ]
         constraints = [
             models.UniqueConstraint(

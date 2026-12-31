@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import re
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -110,6 +111,43 @@ def applicable_complements(
     return list(queryset.distinct().order_by("name", "id"))
 
 
+class ComplementCatalog:
+    """Complementos aplicaveis a VARIOS itens carregados de uma vez (queries fixas, qualquer que
+    seja o numero de itens). `applicable` filtra em memoria com a mesma regra de
+    `applicable_complements`."""
+
+    def __init__(
+        self,
+        store_id: uuid.UUID,
+        *,
+        pizza_ids: Collection[uuid.UUID] = (),
+        product_ids: Collection[uuid.UUID] = (),
+        category_ids: Collection[uuid.UUID] = (),
+    ) -> None:
+        link = Q(pizzas__in=list(pizza_ids))
+        link |= Q(products__in=list(product_ids)) | Q(categories__in=list(category_ids))
+        queryset = complement_queryset(store_id).filter(link, store_id=store_id)
+        self._complements = list(
+            queryset.exclude(available=False).distinct().order_by("name", "id")
+        )
+
+    def applicable(
+        self,
+        *,
+        pizza_id: uuid.UUID | None = None,
+        product_id: uuid.UUID | None = None,
+        category_id: uuid.UUID | None = None,
+    ) -> list[Complement]:
+        if pizza_id is not None:
+            return [c for c in self._complements if any(p.pk == pizza_id for p in c.pizzas.all())]
+        return [
+            c
+            for c in self._complements
+            if (product_id is not None and any(p.pk == product_id for p in c.products.all()))
+            or (category_id is not None and any(k.pk == category_id for k in c.categories.all()))
+        ]
+
+
 def js_number(value: Any) -> int | float | None:
     """Equivalente a `Number(x)` do front para number/string; None se nao for numero."""
     if isinstance(value, bool):
@@ -197,6 +235,7 @@ def price_complements(
     pizza_id: uuid.UUID | None = None,
     product_id: uuid.UUID | None = None,
     category_id: uuid.UUID | None = None,
+    catalog: ComplementCatalog | None = None,
 ) -> PricedComplements:
     """Valida a selecao do cliente contra o banco e calcula o total (sem quantidade do item).
 
@@ -204,12 +243,14 @@ def price_complements(
     precos enviados pelo cliente sao ignorados. Levanta `ComplementSelectionError`.
     """
     entries = precheck_complements(raw_complements)
-    applicable = {
-        str(c.id): c
-        for c in applicable_complements(
+    candidates = (
+        catalog.applicable(pizza_id=pizza_id, product_id=product_id, category_id=category_id)
+        if catalog is not None
+        else applicable_complements(
             store_id, pizza_id=pizza_id, product_id=product_id, category_id=category_id
         )
-    }
+    )
+    applicable = {str(c.id): c for c in candidates}
 
     priced: list[PricedComplement] = []
     total = 0

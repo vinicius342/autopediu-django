@@ -313,14 +313,11 @@ def test_campos_extras_sao_ignorados(api, world):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"clientName": {"a": 1}},
-        {"clientName": 5},
         {"phoneNumber": 11999990001},
         {"phoneNumber": ["1"]},
         {"phoneNumber": {"a": 1}},
         {"paymentMethod": ["pix"]},
         {"paymentMethod": EVIL},
-        {"paymentMethod": "cash", "changeValue": {"a": 1}},
         {"deliveryType": ["pickup"]},
         {"deliveryType": EVIL},
         {"clientRequestId": EVIL},
@@ -328,17 +325,35 @@ def test_campos_extras_sao_ignorados(api, world):
     ],
     ids=repr,
 )
-def test_tipos_errados_nunca_geram_500(api, world, bad):
+def test_tipos_errados_respondem_400(api, world, bad):
     response = api.create(base_order(world, **bad))
-    assert response.status_code in (201, 400), response.content
-    assert response.json()["ok"] is (response.status_code == 201)
+    assert response.status_code == 400, response.content
+    assert response.json()["ok"] is False
 
 
-def test_valores_estranhos_nos_itens_nunca_geram_500(api, world):
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"clientName": {"a": 1}},
+        {"clientName": 5},
+        {"paymentMethod": "cash", "changeValue": {"a": 1}},
+    ],
+    ids=repr,
+)
+def test_campos_opcionais_com_tipo_errado_sao_ignorados_201(api, world, extra):
+    response = api.create(base_order(world, **extra))
+    assert response.status_code == 201, response.content
+
+
+def test_observacao_com_tipo_errado_e_ignorada_201(api, world):
+    item = {"productId": sid(world.prod_a), "quantity": 1, "observations": EVIL}
+    assert api.create(base_order(world, items=[item])).status_code == 201
+
+
+def test_valores_estranhos_nos_itens_respondem_400(api, world):
     for item in (
         {"productId": EVIL, "quantity": 1},
         {"productId": sid(world.prod_a), "quantity": EVIL},
-        {"productId": sid(world.prod_a), "quantity": 1, "observations": EVIL},
         {
             "productId": sid(world.prod_b),
             "quantity": 1,
@@ -364,7 +379,7 @@ def test_valores_estranhos_nos_itens_nunca_geram_500(api, world):
         },
     ):
         response = api.create(base_order(world, items=[item]))
-        assert response.status_code in (201, 400), (item, response.content)
+        assert response.status_code == 400, (item, response.content)
 
 
 def test_json_muito_aninhado_400_sem_500(api, world):

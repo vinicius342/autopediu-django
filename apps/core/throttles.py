@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 
+from django.conf import settings
 from rest_framework.request import Request
 
 
@@ -18,5 +20,7 @@ class FailFastThrottleMixin:
 
 
 def digest(*parts: str) -> str:
-    """Hash curto das partes (nenhum dado pessoal em claro na chave do cache)."""
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
+    """HMAC-SHA256 curto das partes, com a SECRET_KEY como sal: nenhum dado pessoal em claro na
+    chave do cache e a chave nao e reversivel por dicionario (telefone/e-mail) sem o segredo."""
+    key = settings.SECRET_KEY.encode()
+    return hmac.new(key, "|".join(parts).encode(), hashlib.sha256).hexdigest()[:32]

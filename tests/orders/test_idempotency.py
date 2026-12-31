@@ -100,13 +100,32 @@ def test_client_request_id_invalido_vence_regras_de_loja_e_preco(api, world):
     )
 
 
-def test_idempotencia_vale_mesmo_apos_o_pedido_ser_removido(api, world):
+def test_reenvio_de_pedido_removido_responde_409_proprio(api, world):
     first = api.ok(base_order(world, clientRequestId=REQ))
     Order.objects.filter(pk=first["id"]).update(deleted_at=first["createdAt"])
     again = api.create(base_order(world, clientRequestId=REQ))
-    assert again.status_code == 201
-    assert again.json()["data"]["id"] == first["id"]
+    assert again.status_code == 409
+    assert again.json()["code"] == "ORDER_ALREADY_DELETED"
     assert Order.objects.count() == 1
+
+
+def test_reenvio_de_removido_com_outro_conteudo_ou_cliente_segue_o_409_comum(api, world):
+    first = api.ok(base_order(world, clientRequestId=REQ))
+    Order.objects.filter(pk=first["id"]).update(deleted_at=first["createdAt"])
+    item = {"productId": sid(world.prod_a), "quantity": 2}
+    other = api.create(base_order(world, clientRequestId=REQ, items=[item]))
+    assert other.status_code == 409
+    assert other.json()["code"] == "ORDER_INVALID"
+    # outro cliente: mesmo 409 generico
+    stranger = api.create(base_order(world, clientRequestId=REQ, customerId=sid(world.u2)))
+    assert stranger.status_code == 409
+    assert stranger.json()["code"] == "ORDER_INVALID"
+
+
+def test_novo_pedido_com_outro_id_apos_remover_funciona(api, world):
+    first = api.ok(base_order(world, clientRequestId=REQ))
+    Order.objects.filter(pk=first["id"]).update(deleted_at=first["createdAt"])
+    api.ok(base_order(world, clientRequestId="req-87654321"))
 
 
 def test_o_pedido_gravado_guarda_o_id_e_o_fingerprint(api, world):

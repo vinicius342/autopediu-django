@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -143,6 +144,9 @@ class OrderUpdateInputSerializer(RejectEmptyPatchMixin, serializers.Serializer[A
     delivery = StrictBooleanField(required=False)
 
 
+MAX_SINCE_DAYS = 31
+
+
 class OrderChangesQuerySerializer(serializers.Serializer[Any]):
     since = serializers.CharField(required=False)
 
@@ -155,6 +159,11 @@ class OrderChangesQuerySerializer(serializers.Serializer[Any]):
             raise serializers.ValidationError(
                 "Informe um instante ISO 8601 com fuso, ex.: 2026-12-31T15:00:00Z."
             )
+        limit = timezone.now() - timedelta(days=MAX_SINCE_DAYS)
+        if parsed < limit:
+            raise serializers.ValidationError(
+                f"`since` não pode ser anterior a {MAX_SINCE_DAYS} dias; recarregue a lista."
+            )
         return parsed
 
 
@@ -165,6 +174,20 @@ class OrderListQuerySerializer(serializers.Serializer[Any]):
             "from": serializers.DateField(required=False),
             "to": serializers.DateField(required=False),
         }
+
+
+class OrderErrorSerializer(serializers.Serializer[Any]):
+    """Envelope de erro do pedido publico (a mensagem vem em `error`, contrato legado)."""
+
+    ok = serializers.BooleanField(default=False)
+    code = serializers.CharField(
+        help_text=(
+            "ORDER_INVALID, STORE_CLOSED, PAYMENT_METHOD_UNAVAILABLE, CATEGORY_UNAVAILABLE, "
+            "STORE_BLOCKED, PRICE_CHANGED ou ORDER_ALREADY_DELETED."
+        )
+    )
+    error = serializers.CharField()
+    total = serializers.IntegerField(required=False, help_text="PRICE_CHANGED: total do servidor.")
 
 
 # Somente documentacao (OpenAPI) do corpo de POST /public/stores/{storeId}/orders. O corpo real e

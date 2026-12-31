@@ -3,6 +3,7 @@
 import pytest
 
 from apps.catalog.models import PizzaFlavorPrice
+from apps.orders.models import Order
 from tests.orders.world import base_order, pizza_item, sandwich_complements, sid
 
 
@@ -101,9 +102,12 @@ def test_id_sintetico_malformado_ou_inexistente_400(api, world, product_id):
     api.rejected(order(world, {"productId": product_id, "quantity": 1, "flavorIds": []}), 400)
 
 
-def test_sabor_sem_preco_para_o_tamanho_conta_zero(api, world):
+def test_sabor_sem_preco_para_o_tamanho_e_indisponivel_400(api, world):
+    # Desvio consciente do backend antigo (que contava 0): sem preco cadastrado nao se vende.
     PizzaFlavorPrice.objects.filter(flavor=world.f1, size=world.sz1).delete()
-    api.ok(order(world, pizza_item(world.sz1, 1, [world.f1])), 3000)
+    body = api.rejected(order(world, pizza_item(world.sz1, 1, [world.f1])), 400, "ORDER_INVALID")
+    assert body["error"] == "Sabor indisponível neste tamanho."
+    assert not Order.objects.exists()
 
 
 def test_sabor_com_preco_zero_conta_zero(api, world):

@@ -3,6 +3,7 @@
 Ordem de avaliacao (a precedencia de erros e testada):
 1. `clientRequestId` (formato) e idempotencia: reenvio devolve o pedido existente (201) mesmo que a
    loja tenha fechado ou o preco mudado; outro cliente -> 409; outro conteudo -> 409;
+   pedido ja removido pela loja -> 409 ORDER_ALREADY_DELETED;
 2. loja bloqueada (403 STORE_BLOCKED, vence fechada) e fechada/pausada (400 STORE_CLOSED);
 3. forma de pagamento valida e aceita pela loja;
 4. cliente da loja;
@@ -26,6 +27,7 @@ from apps.billing.selectors import is_store_blocked
 from apps.customers.models import Address, Customer
 from apps.orders import selectors
 from apps.orders.exceptions import (
+    OrderAlreadyDeletedError,
     OrderConflictError,
     OrderFingerprintConflictError,
     OrderInvalidError,
@@ -67,6 +69,8 @@ def _existing_or_reject(existing: Order, raw: Mapping[str, Any], fingerprint: st
     # Pedido sem fingerprint (nao ha, mas e opcional no model) e aceito como igual.
     if existing.request_fingerprint is not None and existing.request_fingerprint != fingerprint:
         raise OrderFingerprintConflictError()
+    if existing.deleted_at is not None:
+        raise OrderAlreadyDeletedError()
     return existing
 
 
@@ -194,11 +198,14 @@ def create_order(store: Store, raw: Any) -> Order:
             store, customer, raw, priced, payment_method, client_request_id, fingerprint
         )
     except IntegrityError:
-        if not client_request_id:
-            raise
-        winner = selectors.find_order_by_request_id(store.pk, client_request_id)
+        winner = (
+            selectors.find_order_by_request_id(store.pk, client_request_id)
+            if client_request_id
+            else None
+        )
         if winner is None:
-            raise
+            # Violacao sem vencedor identificavel (ex.: cliente removido durante o pedido).
+            raise OrderConflictError("Conflito ao gravar o pedido. Tente novamente.") from None
         return _existing_or_reject(winner, raw, fingerprint)
 
     logger.info(

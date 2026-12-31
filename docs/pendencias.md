@@ -172,18 +172,37 @@ Legenda: `[ ]` pendente · `[x]` concluido
 
 - [x] Rotas publicas `/public/stores/{storeId}/customers[...]` (lookup por telefone, criar, editar, enderecos),
   pedidos publicos (criar, listar por cliente) e painel (`/orders`, `/orders/changes`, `/orders/{id}`).
-- [ ] **Identificacao do cliente publico:** nao ha token; vale o `customerId` (UUID) da URL/corpo e o lookup por
-  telefone (resposta minima: `id`, `name`, `phoneNumber`). Risco aceito pelo plano, mitigado por throttles
-  (escopos novos `customer_lookup_phone` 10/min e `order_create_phone` 5/min, alem dos por IP). Quem
-  descobrir um telefone obtem o `customerId`; avaliar um segundo fator se isso virar problema.
+- [ ] **O telefone e a credencial do cliente publico:** nao ha token. Quem sabe um telefone obtem o
+  `customerId` (lookup) e com ele le `.../customers/{id}/addresses` e `.../orders` e cria pedidos em nome
+  dele. Risco aceito pelo plano. Mitigacao: lookup, `POST /customers` e `PATCH /customers/{id}` (telefone
+  novo) dividem a cota `customer_lookup_phone` (10/min por loja + telefone), alem de `customer_lookup`
+  (20/min por IP) e `customer_write` (10/min por IP); pedido: `order_create` 10/min por IP e
+  `order_create_phone` 5/min por (loja + cliente, hash HMAC do `customerId`). Opcao futura: mascarar
+  dados pessoais em `.../orders` e `.../addresses` (ex.: so rua/bairro) ou exigir um segundo fator.
 - [ ] Front (F5): chamar o lookup so com o telefone completo e com debounce (cota de 10/min por telefone).
 - [ ] `POST /customers` e find-or-create: 201 quando cria, 200 quando o telefone ja existe na loja (nome
   mantido). Troca de telefone para um ja usado: 409 `CUSTOMER_PHONE_IN_USE`.
 - [ ] `customerId` e obrigatorio em todo pedido; a listagem de pedidos do cliente e limitada a 100.
 - [ ] Pedido apagado (soft delete) continua segurando a chave de idempotencia; reenviar o mesmo
-  `clientRequestId` devolve o pedido apagado.
+  `clientRequestId` responde 409 `ORDER_ALREADY_DELETED` (decisao do dono a confirmar; o backend antigo
+  devolvia o pedido apagado com 201). O cliente deve gerar um novo `clientRequestId`.
 - [ ] Sem limite de quantidade de enderecos por cliente nem de itens por cliente alem dos limites por pedido.
-- [ ] `/orders/changes` nao limita o quanto `since` pode voltar (sobreposicao de 5 s; `since` exige fuso).
+- [ ] `/orders/changes`: `since` exige fuso e no maximo 31 dias de retrocesso (mais antigo: 400; o front
+  deve recarregar a lista). A resposta NAO tem limite de linhas nem `hasMore`: um cursor `(updated_at, id)`
+  correto com a sobreposicao de 5 s e empates de timestamp ficou fora do escopo; o limite de 31 dias e o
+  que contem o tamanho.
+- [ ] Sabor sem `PizzaFlavorPrice` para o tamanho: 400 "Sabor indisponivel neste tamanho." (o backend
+  antigo contava 0 e vendia de graca). Desvio consciente.
+- [ ] Total do pedido acima de 2.147.483.647 centavos (int4): 400. `total` enviado gigante (int/float) vira
+  `PRICE_CHANGED`; booleano, texto e nulo sao ignorados.
+- [ ] `digest()` dos throttles e HMAC-SHA256 com a `SECRET_KEY`: trocar a chave zera as contagens ativas
+  (inofensivo). Nenhuma variavel de ambiente nova.
+- [ ] `IntegrityError` residual na gravacao do pedido (sem vencedor da idempotencia) responde 409
+  "Conflito ao gravar o pedido" em vez de 500; o cliente pode tentar de novo.
+- [ ] Indice parcial `ix_order_store_deleted` (loja, deleted_at) para o feed de removidos.
+- [ ] Menores nao tratados: `PATCH` do painel de pedido sem teste de corrida; throttle por IP compartilha
+  cota entre clientes atras do mesmo NAT; `CustomerOrderListView` usa a cota anonima geral (120/min) e
+  devolve ate 100 pedidos completos (inclui endereco e telefone do pedido).
 - [ ] Concorrencia de PATCH/DELETE de pedido tem so a garantia do UPDATE atomico (`touch_update`); sem teste
   de corrida proprio.
 - [ ] Throttles publicos dependem de `NUM_PROXIES` correto (ver IP real atras do proxy).
