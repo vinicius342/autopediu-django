@@ -132,7 +132,7 @@ class OrderChangesView(OrderBaseView):
             "Feed de polling do painel (substitui o onSnapshot). Sem `since`: pedidos de hoje. "
             "Com `since` (o `cursor` da resposta anterior): pedidos criados/alterados desde então "
             "(com 5 s de sobreposição; deduplique por `id` + `updatedAt`) e `deletedIds`. "
-            "Limite de 40 consultas/min por usuário."
+            "Limite de 120 consultas/min por usuário (várias abas do painel)."
         ),
         parameters=[
             OpenApiParameter(

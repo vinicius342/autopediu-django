@@ -228,7 +228,7 @@ REST_FRAMEWORK = {
         "password_change": "5/min",
         "auth_register": "5/hour",
         "password_reset": "3/hour",
-        "orders_poll": "40/min",
+        "orders_poll": "120/min",
         "pix_create": "10/min",
         "image_upload": "30/min",
         "mp_webhook": "120/min",

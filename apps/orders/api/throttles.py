@@ -32,7 +32,7 @@ class OrderCreatePhoneThrottle(SimpleRateThrottle):
 
 
 class OrdersPollThrottle(SimpleRateThrottle):
-    """Polling do painel: 40/min por usuario (`orders_poll`)."""
+    """Polling do painel: 120/min por usuario (`orders_poll`)."""
 
     scope = "orders_poll"
 

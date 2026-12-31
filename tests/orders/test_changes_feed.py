@@ -145,8 +145,8 @@ def test_exige_login_e_loja(api_client):
     assert api_client.get(URL).status_code == 401
 
 
-def test_throttle_de_40_por_minuto_por_usuario_nao_consome_a_cota_geral(client, other_store):
-    for i in range(40):
+def test_throttle_de_120_por_minuto_por_usuario_nao_consome_a_cota_geral(client, other_store):
+    for i in range(120):
         assert client.get(URL).status_code == 200, i
     blocked = client.get(URL)
     assert blocked.status_code == 429
@@ -158,7 +158,7 @@ def test_throttle_de_40_por_minuto_por_usuario_nao_consome_a_cota_geral(client, 
 
 
 def test_cota_renova_depois_de_um_minuto(client, frozen):
-    for _ in range(40):
+    for _ in range(120):
         client.get(URL)
     assert client.get(URL).status_code == 429
     frozen.shift(dt.timedelta(seconds=61))
