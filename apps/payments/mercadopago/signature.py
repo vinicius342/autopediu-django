@@ -11,10 +11,9 @@ import hashlib
 import hmac
 import time
 
-# Tolerancia do `ts`: ate 5 min no passado (igual ao backend anterior) e ate 5 min no futuro
-# (relogio adiantado do emissor). Fora disso a assinatura e recusada (replay antigo).
-MAX_SIGNATURE_AGE_MS = 5 * 60 * 1000
-MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
+# Tolerancia padrao do `ts`: 5 min no passado (igual ao backend anterior) e no futuro (relogio
+# adiantado do emissor). Configuravel por MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS.
+DEFAULT_TOLERANCE_MS = 5 * 60 * 1000
 
 
 def parse_signature_header(value: str) -> tuple[str, str] | None:
@@ -33,7 +32,9 @@ def parse_signature_header(value: str) -> tuple[str, str] | None:
     return ts, v1
 
 
-def is_timestamp_fresh(ts: str, now_ms: int | None = None) -> bool:
+def is_timestamp_fresh(
+    ts: str, now_ms: int | None = None, tolerance_ms: int = DEFAULT_TOLERANCE_MS
+) -> bool:
     """`ts` em milissegundos (formato do MP) ou segundos (valor pequeno), so digitos."""
     if not ts.isascii() or not ts.isdigit():
         return False
@@ -43,7 +44,7 @@ def is_timestamp_fresh(ts: str, now_ms: int | None = None) -> bool:
     if value < 10**11:  # segundos
         value *= 1000
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
-    return -MAX_CLOCK_SKEW_MS <= now_ms - value <= MAX_SIGNATURE_AGE_MS
+    return -tolerance_ms <= now_ms - value <= tolerance_ms
 
 
 def build_manifest(data_id: str, request_id: str, ts: str) -> str:
@@ -68,6 +69,7 @@ def verify_signature(
     request_id: str,
     data_id: str,
     now_ms: int | None = None,
+    tolerance_ms: int = DEFAULT_TOLERANCE_MS,
 ) -> bool:
     """True so com header e x-request-id presentes, `ts` dentro da tolerancia e HMAC correto."""
     if not secret or not signature_header or not request_id:
@@ -76,7 +78,7 @@ def verify_signature(
     if parsed is None:
         return False
     ts, v1 = parsed
-    if not is_timestamp_fresh(ts, now_ms):
+    if not is_timestamp_fresh(ts, now_ms, tolerance_ms):
         return False
     expected = sign(secret, build_manifest(data_id, request_id, ts))
     # bytes: compare_digest com str exige ASCII (v1 pode vir com qualquer coisa).

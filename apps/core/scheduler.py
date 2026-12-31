@@ -9,6 +9,12 @@
    plataforma ficou fora;
 4. cada execucao fica em `core_job_run` (inicio, fim, status, estatisticas). Erro num job nao
    impede os outros; o comando sai com codigo != 0 se algum falhou.
+
+Status: `ok`; `partial` = terminou mas parte dos itens falhou (`stats["errors"] > 0`, ex.: uma loja
+no ciclo diario). `partial` conta como feito e NAO e retentado no mesmo dia (as lojas com falha
+voltam a ser tentadas no dia seguinte, pois o ciclo delas nao avancou). `error` = o job inteiro
+falhou (excecao): retentado nas execucoes seguintes ate `MAX_ATTEMPTS` por chave; depois, desiste
+ate a proxima chave (dia seguinte) e o /healthz/jobs fica 503.
 """
 
 from __future__ import annotations
@@ -33,6 +39,8 @@ LOCK_ID = 0x4155544F50454455
 EVERY_RUN = "every_run"
 DAILY = "daily"
 JOB_RUN_RETENTION = dt.timedelta(days=90)
+MAX_ATTEMPTS = 6  # por (job, chave): ~30 min de retentativas do cron de 5 min
+DONE_STATUSES = (JobRun.Status.OK, JobRun.Status.PARTIAL)
 # /healthz/jobs: o job de 5 em 5 min esta atrasado se o ultimo `ok` passou disso.
 EVERY_RUN_MAX_AGE = dt.timedelta(minutes=15)
 # Folga para o job diario terminar depois da hora agendada.
@@ -55,7 +63,8 @@ class SchedulerReport:
 
     @property
     def failed(self) -> bool:
-        return any(status == JobRun.Status.ERROR for status in self.results.values())
+        failures = (JobRun.Status.ERROR, JobRun.Status.PARTIAL)
+        return any(status in failures for status in self.results.values())
 
 
 def daily_cleanup(now: dt.datetime) -> dict[str, Any]:
@@ -112,24 +121,26 @@ def advisory_lock(lock_id: int = LOCK_ID) -> Iterator[bool]:
                 cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_id])
 
 
-def _start_run(job: Job, run_key: str, now: dt.datetime) -> JobRun | None:
+def _start_run(job: Job, run_key: str, now: dt.datetime) -> tuple[JobRun | None, str]:
     run, created = JobRun.objects.get_or_create(
         job_name=job.name,
         run_key=run_key,
         defaults={"started_at": now, "status": JobRun.Status.RUNNING, "stats": {"attempts": 1}},
     )
     if created:
-        return run
-    if run.status == JobRun.Status.OK:
-        return None
+        return run, ""
+    if run.status in DONE_STATUSES:
+        return None, "already_done"
     # Erro anterior ou execucao interrompida: com o lock, ninguem mais esta rodando este job.
     previous = run.stats.get("attempts", 1) if isinstance(run.stats, dict) else 1
+    if int(previous) >= MAX_ATTEMPTS:
+        return None, "gave_up"
     run.status = JobRun.Status.RUNNING
     run.started_at = now
     run.finished_at = None
     run.stats = {"attempts": int(previous) + 1}
     run.save(update_fields=["status", "started_at", "finished_at", "stats"])
-    return run
+    return run, ""
 
 
 def _execute(job: Job, run: JobRun, now: dt.datetime) -> str:
@@ -140,7 +151,7 @@ def _execute(job: Job, run: JobRun, now: dt.datetime) -> str:
         status = JobRun.Status.ERROR
         stats = {"error": f"{type(exc).__name__}: {exc}"[:300]}
     else:
-        status = JobRun.Status.ERROR if stats.get("errors") else JobRun.Status.OK
+        status = JobRun.Status.PARTIAL if stats.get("errors") else JobRun.Status.OK
     run.status = status
     run.finished_at = timezone.now()
     run.stats = {**run.stats, **stats}
@@ -162,9 +173,9 @@ def run_scheduled_jobs(
             if not is_due(job, now):
                 report.results[job.name] = "not_due"
                 continue
-            run = _start_run(job, run_key_for(job, now), now)
+            run, skipped = _start_run(job, run_key_for(job, now), now)
             if run is None:
-                report.results[job.name] = "already_done"
+                report.results[job.name] = skipped
                 continue
             report.results[job.name] = _execute(job, run, now)
         return report
@@ -175,7 +186,7 @@ def run_scheduled_jobs(
 
 def _job_health(job: Job, now: dt.datetime) -> dict[str, Any]:
     runs = JobRun.objects.filter(job_name=job.name)
-    last_ok = runs.filter(status=JobRun.Status.OK).order_by("-finished_at").first()
+    last_ok = runs.filter(status__in=DONE_STATUSES).order_by("-finished_at").first()
     latest = runs.order_by("-started_at").first()
     if job.frequency == DAILY:
         hours = dt.timedelta(hours=settings.BILLING_DAILY_JOB_HOUR)
@@ -190,6 +201,8 @@ def _job_health(job: Job, now: dt.datetime) -> dict[str, Any]:
     last_success = last_ok.finished_at if last_ok else None
     return {
         "healthy": healthy,
+        # Ultimo sucesso com falhas parciais: saudavel (o cron rodou), mas degradado.
+        "degraded": bool(healthy and last_ok and last_ok.status == JobRun.Status.PARTIAL),
         "last_success_at": last_success.isoformat() if last_success else None,
         "last_status": latest.status if latest else None,
         "last_run_key": latest.run_key if latest else None,

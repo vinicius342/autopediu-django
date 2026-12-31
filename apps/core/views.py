@@ -1,7 +1,14 @@
 import logging
+from typing import Any
 
+from django.core.cache import cache
 from django.db import connection
-from django.http import HttpRequest, JsonResponse
+from django.http import HttpRequest, HttpResponseBase, JsonResponse
+from drf_spectacular.utils import extend_schema
+from rest_framework.permissions import AllowAny
+from rest_framework.request import Request
+from rest_framework.throttling import SimpleRateThrottle
+from rest_framework.views import APIView
 
 logger = logging.getLogger(__name__)
 
@@ -18,32 +25,65 @@ def healthz(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"status": "ok", "database": "ok"})
 
 
-def healthz_jobs(request: HttpRequest) -> JsonResponse:
-    """Saude do cron: ultima execucao `ok` de cada job agendado.
+HEALTHZ_JOBS_CACHE_KEY = "healthz_jobs"
+HEALTHZ_JOBS_CACHE_SECONDS = 30
 
-    503 se algum job esta atrasado (o de 5 em 5 min sem `ok` ha 15 min; o diario sem `ok` do dia
-    depois da hora agendada + 1 h) ou se o banco nao responde. Sem dados sensiveis.
-    """
+
+class HealthzJobsThrottle(SimpleRateThrottle):
+    """Rota publica e sem token: 60/min por IP (`healthz`)."""
+
+    scope = "healthz"
+
+    def get_cache_key(self, request: Request, view: Any) -> str:
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+def _jobs_payload() -> tuple[dict[str, Any], int]:
     from apps.core.scheduler import jobs_health
 
-    try:
-        health = jobs_health()
-    except Exception:
-        logger.exception("healthz_jobs: banco indisponivel")
-        return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
+    health = jobs_health()
     jobs = {
         name: {
             "healthy": item["healthy"],
+            "degraded": item["degraded"],
             "lastSuccessAt": item["last_success_at"],
             "lastStatus": item["last_status"],
             "lastRunKey": item["last_run_key"],
         }
         for name, item in health.items()
     }
-    healthy = all(item["healthy"] for item in health.values())
-    return JsonResponse(
-        {"status": "ok" if healthy else "stale", "jobs": jobs}, status=200 if healthy else 503
-    )
+    if not all(item["healthy"] for item in health.values()):
+        return {"status": "stale", "jobs": jobs}, 503
+    if any(item["degraded"] for item in health.values()):
+        return {"status": "degraded", "jobs": jobs}, 200
+    return {"status": "ok", "jobs": jobs}, 200
+
+
+@extend_schema(exclude=True)
+class HealthzJobsView(APIView):
+    """Saude do cron: ultima execucao bem-sucedida de cada job agendado.
+
+    503 (`stale`) se algum job esta atrasado (o de 5 em 5 min sem sucesso ha 15 min; o diario sem
+    sucesso do dia depois da hora agendada + 1 h) ou se o banco nao responde. 200 `degraded` se o
+    ultimo sucesso de algum job foi `partial` (parte dos itens falhou). Resultado em cache por 30 s
+    e throttle de 60/min por IP. Sem dados sensiveis.
+    """
+
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+    throttle_classes = [HealthzJobsThrottle]
+
+    def get(self, request: Request) -> HttpResponseBase:
+        cached = cache.get(HEALTHZ_JOBS_CACHE_KEY)
+        if cached is None:
+            try:
+                cached = _jobs_payload()
+            except Exception:
+                logger.exception("healthz_jobs: banco indisponivel")
+                return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
+            cache.set(HEALTHZ_JOBS_CACHE_KEY, cached, HEALTHZ_JOBS_CACHE_SECONDS)
+        body, status_code = cached
+        return JsonResponse(body, status=status_code)
 
 
 def not_found(request: HttpRequest, exception: Exception | None = None) -> JsonResponse:

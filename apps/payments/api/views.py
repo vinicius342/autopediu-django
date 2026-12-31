@@ -26,14 +26,16 @@ class CreatePixView(StoreScopedMixin, APIView):
     @extend_schema(
         operation_id="billing_invoice_pix_create",
         description=(
-            "Cria um Pix novo no Mercado Pago para a fatura (cada chamada gera outro pagamento, "
-            "válido por 10 min) e o vincula a ela. `payerEmail` é opcional (padrão: e-mail da "
-            "conta). Erros: 404 fatura inexistente/de outra loja; 409 INVOICE_ALREADY_PAID ou "
-            "INVOICE_INVALID_AMOUNT; 502 MP_UNAVAILABLE ou MP_INVALID_RESPONSE; 503 sem "
-            "configuração. Limite de 10/min por usuário."
+            "Pix da fatura. Se ela já tem um Pix pendente que ainda vale por alguns minutos, "
+            "devolve esse (200, `created: false`); senão cria outro no Mercado Pago (201, "
+            "`created: true`; validade padrão de 30 min). `payerEmail` é opcional (padrão: "
+            "e-mail da conta). Erros: 404 fatura inexistente/de outra loja; 409 "
+            "INVOICE_ALREADY_PAID ou INVOICE_INVALID_AMOUNT; 502 MP_UNAVAILABLE, MP_REJECTED ou "
+            "MP_INVALID_RESPONSE; 503 sem configuração. Limite de 10/min por usuário."
         ),
         request=CreatePixInputSerializer,
         responses={
+            200: PixResultSerializer,
             201: PixResultSerializer,
             409: OpenApiResponse(description="Fatura já paga ou com valor inválido."),
             502: OpenApiResponse(description="Falha ou resposta incompleta do Mercado Pago."),
@@ -44,16 +46,20 @@ class CreatePixView(StoreScopedMixin, APIView):
         serializer = CreatePixInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         payer_email = serializer.validated_data.get("payer_email") or self.store.owner.email
-        invoice = create_pix_for_invoice(self.store, pk, payer_email=payer_email)
+        result = create_pix_for_invoice(self.store, pk, payer_email=payer_email)
+        invoice = result.invoice
         body = {
-            "created": True,
+            "created": result.created,
             "invoice_id": invoice.pk,
             "paymentIdMP": invoice.payment_id_mp,
             "pix_code": invoice.pix_code,
             "qr_code": invoice.qr_code_base64,
             "pix_expires_at": invoice.pix_expires_at,
         }
-        return Response(PixResultSerializer(body).data, status=status.HTTP_201_CREATED)
+        return Response(
+            PixResultSerializer(body).data,
+            status=status.HTTP_201_CREATED if result.created else status.HTTP_200_OK,
+        )
 
 
 class MercadoPagoWebhookView(APIView):

@@ -53,6 +53,7 @@ def test_cobra_no_dia_e_avanca_o_ciclo(db):
         "skipped": 0,
         "trial_ended": 0,
         "errors": 0,
+        "failed_subscriptions": [],
     }
     invoice = Invoice.objects.get()
     assert invoice.reference_month == "2027-01"
@@ -148,6 +149,7 @@ def test_erro_numa_loja_nao_derruba_as_outras_nem_avanca_o_ciclo(db, monkeypatch
     monkeypatch.setattr(jobs, "create_invoice", flaky)
     stats = generate_billing_invoices(at(D(2027, 1, 1)))
     assert (stats["errors"], stats["created"]) == (1, 1)
+    assert stats["failed_subscriptions"] == [str(bad.pk)]
     assert refresh(bad).next_billing_date == D(2027, 1, 1)
     assert refresh(good).next_billing_date == D(2027, 2, 1)
 

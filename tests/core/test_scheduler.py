@@ -142,11 +142,39 @@ def test_falha_registrada_e_reexecucao_idempotente(db):
     assert calls["n"] == 2
 
 
-def test_job_com_erros_parciais_fica_como_error_e_e_retentado(db):
-    stats_seq = iter([{"errors": 1}, {"errors": 0}])
-    jobs = [Job("parcial", DAILY, lambda now: next(stats_seq))]
-    assert run_scheduled_jobs(at(7), jobs).results["parcial"] == "error"
-    assert run_scheduled_jobs(at(7, 5), jobs).results["parcial"] == "ok"
+def test_job_com_falhas_parciais_fica_partial_e_nao_repete_no_dia(db):
+    calls = {"n": 0}
+
+    def partial(now):
+        calls["n"] += 1
+        return {"errors": 1, "failed_subscriptions": ["x"]}
+
+    jobs = [Job("parcial", DAILY, partial)]
+    report = run_scheduled_jobs(at(7), jobs)
+    assert report.results["parcial"] == "partial"
+    assert report.failed is True  # comando sai != 0 uma vez
+    run = JobRun.objects.get()
+    assert run.status == JobRun.Status.PARTIAL
+    assert run.stats["failed_subscriptions"] == ["x"]
+    assert run_scheduled_jobs(at(7, 5), jobs).results["parcial"] == "already_done"
+    assert calls["n"] == 1
+    # No dia seguinte roda de novo.
+    next_day = DAY + dt.timedelta(days=1)
+    assert run_scheduled_jobs(at(7, day=next_day), jobs).results["parcial"] == "partial"
+
+
+def test_falha_total_desiste_depois_de_max_tentativas(db):
+    def boom(now):
+        raise RuntimeError("sempre")
+
+    jobs = [Job("quebrado", DAILY, boom)]
+    for i in range(scheduler.MAX_ATTEMPTS):
+        assert run_scheduled_jobs(at(7, i * 5), jobs).results["quebrado"] == "error"
+    assert run_scheduled_jobs(at(8), jobs).results["quebrado"] == "gave_up"
+    run = JobRun.objects.get()
+    assert run.stats["attempts"] == scheduler.MAX_ATTEMPTS
+    next_day = DAY + dt.timedelta(days=1)
+    assert run_scheduled_jobs(at(7, day=next_day), jobs).results["quebrado"] == "error"
 
 
 def test_execucao_interrompida_e_retomada(db):
@@ -275,6 +303,7 @@ def test_healthz_jobs_sem_execucoes_e_503(client):
     }
     assert body["jobs"]["expire_pix_invoices"] == {
         "healthy": False,
+        "degraded": False,
         "lastSuccessAt": None,
         "lastStatus": None,
         "lastRunKey": None,
@@ -342,3 +371,56 @@ def test_healthz_jobs_sem_banco_e_503(client, monkeypatch):
     response = client.get("/healthz/jobs")
     assert response.status_code == 503
     assert response.json() == {"status": "error", "database": "unavailable"}
+
+
+def test_healthz_jobs_degradado_com_falha_parcial_no_diario(client, monkeypatch):
+    from apps.billing.services import jobs as billing_jobs
+
+    monkeypatch.setattr(
+        billing_jobs, "generate_billing_invoices", lambda now: {"errors": 2, "created": 0}
+    )
+    with time_machine.travel(at(7), tick=False):
+        run_scheduled_jobs()
+        response = client.get("/healthz/jobs")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "degraded"
+    job = body["jobs"]["generate_billing_invoices"]
+    assert (job["healthy"], job["degraded"], job["lastStatus"]) == (True, True, "partial")
+
+
+def test_healthz_jobs_diario_que_desistiu_fica_stale(client):
+    with time_machine.travel(at(9), tick=False):
+        run_scheduled_jobs()
+        JobRun.objects.filter(job_name="generate_billing_invoices").update(
+            status="error", stats={"attempts": scheduler.MAX_ATTEMPTS}
+        )
+        response = client.get("/healthz/jobs")
+    assert response.status_code == 503
+    assert response.json()["jobs"]["generate_billing_invoices"]["lastStatus"] == "error"
+
+
+def test_healthz_jobs_usa_cache_curto(client):
+    with time_machine.travel(at(7), tick=False):
+        assert client.get("/healthz/jobs").status_code == 503
+        run_scheduled_jobs()
+        assert client.get("/healthz/jobs").status_code == 503  # resposta em cache
+    with time_machine.travel(at(7, 1), tick=False):
+        assert client.get("/healthz/jobs").status_code == 200
+
+
+def test_healthz_jobs_tem_throttle(client, monkeypatch):
+    for _ in range(60):
+        assert client.get("/healthz/jobs").status_code == 503
+    response = client.get("/healthz/jobs")
+    assert response.status_code == 429
+    assert response.json()["code"] == "RATE_LIMITED"
+
+
+def test_indice_do_healthz_existe_no_banco(db):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "select indexdef from pg_indexes where indexname = 'ix_job_run_name_status_end'"
+        )
+        (definition,) = cursor.fetchone()
+    assert "job_name, status, finished_at" in definition

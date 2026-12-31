@@ -25,9 +25,13 @@ class Command(BaseCommand):
         if options["date"]:
             hour = dt.time(hour=settings.BILLING_DAILY_JOB_HOUR)
             now = dt.datetime.combine(options["date"], hour, tzinfo=STORE_TIME_ZONE)
-        with transaction.atomic():
-            stats = generate_billing_invoices(now)
-            if options["dry_run"]:
+        if options["dry_run"]:
+            # So no dry-run tudo roda numa transacao externa (desfeita no fim); no modo normal
+            # cada assinatura tem a propria transacao, como no cron.
+            with transaction.atomic():
+                stats = generate_billing_invoices(now)
                 transaction.set_rollback(True)
+        else:
+            stats = generate_billing_invoices(now)
         prefix = "[dry-run] " if options["dry_run"] else ""
         self.stdout.write(prefix + json.dumps(stats, sort_keys=True))

@@ -68,9 +68,11 @@ def test_5xx_persistente_vira_erro(respx_mock):
 @pytest.mark.parametrize("status", [400, 401, 403, 429])
 def test_4xx_nao_repete(respx_mock, status):
     route = respx_mock.get(f"{MP_PAYMENTS}/1").respond(status)
-    with pytest.raises(MercadoPagoError):
+    with pytest.raises(mp.MercadoPagoRejectedError) as exc:
         MercadoPagoClient("tok").get_payment("1")
+    assert exc.value.status == status
     assert route.call_count == 1
+    assert issubclass(mp.MercadoPagoRejectedError, MercadoPagoError)
 
 
 def test_404_e_erro_proprio(respx_mock):
@@ -87,5 +89,5 @@ def test_resposta_inesperada(respx_mock, content):
 
 
 def test_timeouts_explicitos():
-    assert mp.CREATE_TIMEOUT.read == 10.0 and mp.CREATE_TIMEOUT.connect == 3.0
+    assert mp.CREATE_TIMEOUT.read == 8.0 and mp.CREATE_TIMEOUT.connect == 3.0
     assert mp.GET_TIMEOUT.read == 6.0 and mp.GET_TIMEOUT.connect == 3.0

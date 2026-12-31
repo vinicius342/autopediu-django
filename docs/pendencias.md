@@ -219,6 +219,25 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [x] Rotas `GET /billing`, `GET /billing/invoices[/{id}]` (ETag/304), `POST /billing/invoices/generate`,
   `POST /billing/invoices/{id}/pix`, webhook `POST /webhooks/mercadopago`, `run_scheduled_jobs`,
   `/healthz/jobs`, comandos `generate_billing_invoices` e `expire_pix_invoices`.
+- [ ] **VERIFICACAO OBRIGATORIA NO SANDBOX ANTES DO DEPLOY (webhook):**
+  1. As notificacoes enviadas para a `notification_url` do PAGAMENTO chegam com `x-signature`? (A doc do MP
+     garante a assinatura para a URL configurada no painel de Webhooks; para a `notification_url` por
+     pagamento ha relatos de notificacoes no formato IPN sem assinatura.) Sem assinatura, toda notificacao
+     vira 403 e nenhuma fatura e aprovada.
+  2. Formato IPN `?id=<id>&topic=payment` (sem `data.id`): hoje o id so e lido de `data.id` (query) ou do
+     corpo; uma notificacao IPN assinada cairia em "sem payment id".
+  3. Retentativas do MP (ha relato de reenvio ~15 min depois) versus a janela de `ts` de 5 min: se o MP
+     reaproveita a assinatura/`ts` original na retentativa, ela NUNCA passa. A janela ja e configuravel
+     (`MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS`, padrao 300); aumentar alarga a janela de replay, que e
+     mitigada pela dedupe por `(x-request-id, data.id)`.
+  Alternativas se (1) ou (2) falharem: usar SO a URL do painel de Webhooks do MP (nao enviar
+  `notification_url` no pagamento; deixar `MERCADOPAGO_NOTIFICATION_URL` apontando para a mesma URL e
+  remover o envio no payload) ou usar `?source_news=webhooks` na `notification_url` para receber so o
+  formato Webhooks (assinado), nunca IPN.
+- [ ] Validade do Pix: padrao 30 min (`PIX_EXPIRATION_MINUTES`, opcional), pois a doc do MP sugere minimo de
+  30 min para `date_of_expiration` em Pix; confirmar no sandbox (valor minimo aceito e se o MP respeita o
+  horario enviado). Um Pix pendente que ainda vale por pelo menos `PIX_REUSE_MIN_REMAINING_MINUTES` (5) e
+  reaproveitado em vez de criar outro.
 - [ ] **Nao verificado com o Mercado Pago real:** criar Pix no sandbox (formato de `date_of_expiration`,
   metadata devolvida em snake_case com `store_id`, `currency_id` BRL) e webhook sandbox aprovando a fatura
   (formato real de `x-signature`/`x-request-id`). Os testes usam respostas montadas a partir da
@@ -238,11 +257,23 @@ Legenda: `[ ]` pendente · `[x]` concluido
   `mp_webhook_double_payment` (estorno manual). Estorno/chargeback (`refunded`, `charged_back`) de fatura
   aprovada e ignorado como notificacao antiga (comportamento herdado); avaliar reabrir a fatura.
 - [ ] Throttle do webhook (120/min por IP, escopo `mp_webhook`) foi adicionado alem do plano (que previa
-  sem throttle); o MP envia de poucos IPs. Eventos com assinatura invalida tambem sao gravados (auditoria),
-  limitados pelo throttle e pela retencao de 90 dias.
-- [ ] Criar Pix trava a fatura durante a chamada ao MP (POST com timeout 10 s, connect 3 s, uma retentativa
-  em 5xx/transporte com a mesma `X-Idempotency-Key`: pior caso ~20 s, dentro do `--timeout 30` do
-  gunicorn). Throttle `pix_create` 10/min por usuario. MP fora do ar: 502 `MP_UNAVAILABLE`.
+  sem throttle); o MP envia de poucos IPs.
+- [x] Requisicoes recusadas (assinatura invalida/ausente/expirada, segredo ausente) NAO gravam uma linha por
+  requisicao: contagem por janela de 5 min no cache, UMA linha de `MpWebhookEvent` por janela e motivo (a
+  primeira) e log `mp_webhook_rejected` amostrado (1a, 2a, 4a, 8a... recusa da janela, com
+  `count_in_window`). A contagem e aproximada (`DatabaseCache.incr` nao e atomico).
+- [x] Criar Pix NAO segura lock nem transacao durante o HTTP ao MP: transacao curta para validar/ler, chamada
+  fora de transacao e nova transacao curta que so grava se a fatura continua elegivel (aprovada no meio:
+  409 e nada e sobrescrito; Pix valido gravado por outro clique no meio: devolve esse). O Pix criado e nao
+  gravado fica orfao no MP e expira sozinho.
+- [ ] Pior caso aproximado do POST de Pix: 2 x (3 s connect + 8 s read) + 0,3 s ~ 22 s (antes, com read de
+  10 s, ~26 s, e nao ~20 s como estava escrito), dentro do `--timeout 30` do gunicorn, mas ocupa o worker.
+  O webhook usa `SET LOCAL lock_timeout = '5s'` ao travar a fatura (estouro vira 500 e o MP reenvia).
+  Throttle `pix_create` 10/min por usuario. MP fora do ar: 502 `MP_UNAVAILABLE`; 4xx do MP: 502
+  `MP_REJECTED` (log com `error` e os `code` de `cause`, sem mensagem/descricao, que podem ecoar dados do
+  pagador).
+- [ ] Dois cliques simultaneos sem Pix valido podem criar dois pagamentos no MP (a fase 1 nao reserva nada);
+  so um e gravado na fatura e o outro expira. Se isso incomodar, reservar a criacao (ex.: marca na fatura).
 - [ ] Mensagens herdadas mantidas por paridade ("Billing nao encontrado para o restaurante.", "Conta em
   periodo de teste ate AAAA-MM-DD." etc.); "Fatura (billingInvoice) nao encontrada." virou "Fatura nao
   encontrada." e o erro do SDK nao vaza mais (502 generico).
@@ -250,13 +281,27 @@ Legenda: `[ ]` pendente · `[x]` concluido
   `GET /billing` sem assinatura responde 404 (antes `data: null`); `POST /billing/invoices/generate`
   responde 201/200 com `invoiceId`; nao enviar `notificationUrl`; `payerEmail` opcional; resposta do Pix
   so em `data` (sem campos na raiz nem `message`); polling da fatura com `If-None-Match`.
-- [ ] Job diario com erro em alguma loja fica `error` no `core_job_run` e e retentado a cada 5 min no resto
-  do dia (as demais lojas ja processadas sao puladas); um erro permanente gera log repetido ate ser
-  corrigido. Erro numa loja desfaz tambem o fim do trial dela (o backend anterior gravava o fim do trial
-  mesmo se a fatura falhasse).
+- [x] Job diario com erro em algumas lojas termina `partial` (status novo de `core_job_run`): as lojas com
+  falha ficam em `stats.failed_subscriptions` (ate 50) e o job NAO e retentado no mesmo dia; no dia
+  seguinte elas sao tentadas de novo (o ciclo delas nao avancou). Falha do job inteiro (excecao) fica
+  `error` e e retentada ate 6 vezes por dia (~30 min), depois desiste ate o dia seguinte. O comando sai
+  != 0 em `partial` e `error`. `/healthz/jobs`: `partial` conta como execucao feita (`healthy`), mas o
+  job fica `degraded: true` e o topo `status: "degraded"` com HTTP 200; `error` sem sucesso no dia fica
+  503 (`stale`) apos a folga. Erro numa loja desfaz tambem o fim do trial dela (o backend anterior gravava
+  o fim do trial mesmo se a fatura falhasse).
 - [ ] `core_job_run` do job de 5 min: ~288 linhas/dia (~26 mil em 90 dias, removidas pela limpeza diaria).
 - [ ] Fatura `rejected` (Pix expirado) continua bloqueando a loja apos 15 dias do vencimento original; o
   vencimento nao e renovado ao gerar outro Pix (herdado). D14 mantido: sem cobranca retroativa nem
   renovacao automatica.
 - [ ] `/healthz/jobs` e publico (so nomes dos jobs, status e horarios); decidir junto com a exposicao de
-  `/api/docs/` em producao.
+  `/api/docs/` em producao. Resposta em cache por 30 s, throttle de 60/min por IP (`healthz`) e indice
+  `(job_name, status, finished_at)` em `core_job_run`.
+- [ ] Webhook: 404 do MP ao consultar o pagamento e tratado como definitivo (evento `processed`,
+  `payment_not_found`, 200). Se o 404 for transitorio (ex.: pagamento recem-criado ainda nao propagado ou
+  token de outro ambiente), a notificacao se perde; avaliar marcar como nao processado para a retentativa
+  do MP retomar.
+- [ ] Estorno/chargeback (`refunded`, `charged_back`, `cancelled` apos aprovado) sao ignorados como
+  notificacao antiga: a fatura continua `approved` e a loja nao volta a dever. Definir a regra de negocio
+  (reabrir a fatura? bloquear?).
+- [x] `generate_billing_invoices` avulso so abre a transacao externa com `--dry-run`; no modo normal cada
+  assinatura tem a propria transacao (como no cron).

@@ -117,3 +117,21 @@ def test_header_malformado_ou_hmac_errado(header):
 
 def test_data_id_comparado_em_minusculas():
     assert _verify(_header(data_id="pay-abc1"), data_id="PAY-ABC1") is True
+
+
+def test_tolerancia_configuravel():
+    old = str(NOW - 15 * 60_000)
+    assert is_timestamp_fresh(old, NOW) is False
+    assert is_timestamp_fresh(old, NOW, tolerance_ms=20 * 60_000) is True
+    assert _verify(_header(ts=old)) is False
+    assert (
+        verify_signature(
+            secret=SECRET,
+            signature_header=_header(ts=old),
+            request_id="req-123",
+            data_id="PAY-ABC1",
+            now_ms=NOW,
+            tolerance_ms=20 * 60_000,
+        )
+        is True
+    )

@@ -138,7 +138,10 @@ TRIAL_PERIOD_MONTHS: int = env.int("TRIAL_PERIOD_MONTHS", default=3)
 BILLING_BLOCK_THRESHOLD_DAYS: int = env.int("BILLING_BLOCK_THRESHOLD_DAYS", default=15)
 # Hora local (STORE_TIME_ZONE) a partir da qual o `run_scheduled_jobs` roda os jobs diarios.
 BILLING_DAILY_JOB_HOUR: int = env.int("BILLING_DAILY_JOB_HOUR", default=6)
-PIX_EXPIRATION_MINUTES: int = env.int("PIX_EXPIRATION_MINUTES", default=10)
+# Validade do Pix criado (a doc do MP sugere no minimo 30 min; confirmar no sandbox). Um Pix
+# pendente que ainda vale por pelo menos PIX_REUSE_MIN_REMAINING_MINUTES e reaproveitado.
+PIX_EXPIRATION_MINUTES: int = env.int("PIX_EXPIRATION_MINUTES", default=30)
+PIX_REUSE_MIN_REMAINING_MINUTES: int = env.int("PIX_REUSE_MIN_REMAINING_MINUTES", default=5)
 
 # --- Mercado Pago ----------------------------------------------------------------------------
 # Segredos SO pelo ambiente (obrigatorios em prod). Sem o segredo do webhook ele responde 503;
@@ -146,6 +149,10 @@ PIX_EXPIRATION_MINUTES: int = env.int("PIX_EXPIRATION_MINUTES", default=10)
 MERCADOPAGO_ACCESS_TOKEN: str = env("MERCADOPAGO_ACCESS_TOKEN", default="").strip()
 MERCADOPAGO_WEBHOOK_SECRET: str = env("MERCADOPAGO_WEBHOOK_SECRET", default="").strip()
 MERCADOPAGO_NOTIFICATION_URL: str = env("MERCADOPAGO_NOTIFICATION_URL", default="").strip()
+# Tolerancia do `ts` do x-signature (passado e futuro), em segundos. Padrao 300 (5 min).
+MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS: int = env.int(
+    "MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS", default=300
+)
 
 # --- i18n / fuso -------------------------------------------------------------------------
 LANGUAGE_CODE = "pt-br"
@@ -210,6 +217,7 @@ REST_FRAMEWORK = {
         "orders_poll": "40/min",
         "pix_create": "10/min",
         "mp_webhook": "120/min",
+        "healthz": "60/min",
     },
 }
 

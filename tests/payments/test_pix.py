@@ -53,7 +53,7 @@ def test_centavos_viram_reais_com_duas_casas(cents, amount):
 def test_cria_pix_e_vincula_a_fatura(store, invoice, mp_create):
     response = owner_client(store).post(url(invoice.pk), {}, format="json")
     assert response.status_code == 201, response.content
-    expires = "2026-12-30T12:10:00-03:00"
+    expires = "2026-12-30T12:30:00-03:00"
     assert response.json() == {
         "ok": True,
         "data": {
@@ -72,7 +72,7 @@ def test_cria_pix_e_vincula_a_fatura(store, invoice, mp_create):
         "description": "AutoPediu - Fatura 2026-12",
         "payment_method_id": "pix",
         "external_reference": str(invoice.pk),
-        "date_of_expiration": "2026-12-30T15:10:00.000+00:00",
+        "date_of_expiration": "2026-12-30T15:30:00.000+00:00",
         "payer": {"email": store.owner.email},
         "metadata": {
             "invoice_id": str(invoice.pk),
@@ -89,7 +89,7 @@ def test_cria_pix_e_vincula_a_fatura(store, invoice, mp_create):
     assert invoice.payment_id_mp == "987654321"
     assert invoice.pix_code == "00020126-copia-e-cola"
     assert invoice.qr_code_base64 == "iVBOR"
-    assert invoice.pix_expires_at == NOW + dt.timedelta(minutes=10)
+    assert invoice.pix_expires_at == NOW + dt.timedelta(minutes=30)
     assert invoice.status == InvoiceStatus.PENDING
     assert (invoice.mp_status, invoice.mp_status_detail) == (
         "pending",
@@ -127,16 +127,43 @@ def test_payer_email_invalido_da_400(auth_client, invoice, mp_create, email):
     assert mp_create.call_count == 0
 
 
-def test_cada_chamada_gera_um_pix_novo_com_outra_chave(auth_client, invoice, respx_mock):
-    second = {**MP_RESPONSE, "id": 111}
-    route = respx_mock.post(MP_PAYMENTS).mock(
-        side_effect=[httpx.Response(201, json=MP_RESPONSE), httpx.Response(201, json=second)]
-    )
-    auth_client.post(url(invoice.pk), {}, format="json")
+def test_pix_ainda_valido_e_reaproveitado(auth_client, invoice, mp_create):
+    first = auth_client.post(url(invoice.pk), {}, format="json")
+    second = auth_client.post(url(invoice.pk), {}, format="json")
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert second.json()["data"]["created"] is False
+    assert second.json()["data"]["paymentIdMP"] == first.json()["data"]["paymentIdMP"]
+    assert second.json()["data"]["pixCode"] == first.json()["data"]["pixCode"]
+    assert mp_create.call_count == 1
+
+
+@pytest.mark.parametrize("remaining", [dt.timedelta(minutes=4), -dt.timedelta(minutes=1)])
+def test_pix_perto_de_expirar_ou_vencido_gera_outro_com_outra_chave(
+    auth_client, invoice, respx_mock, remaining
+):
+    from django.utils import timezone
+
+    invoice.payment_id_mp = "111"
+    invoice.pix_code = "antigo"
+    invoice.pix_expires_at = timezone.now() + remaining
+    invoice.save()
+    route = respx_mock.post(MP_PAYMENTS).respond(201, json=MP_RESPONSE)
     response = auth_client.post(url(invoice.pk), {}, format="json")
-    assert response.json()["data"]["paymentIdMP"] == "111"
-    keys = {call.request.headers["X-Idempotency-Key"] for call in route.calls}
-    assert len(keys) == 2
+    assert response.status_code == 201
+    assert response.json()["data"]["paymentIdMP"] == "987654321"
+    assert route.call_count == 1
+
+
+def test_pix_de_fatura_rejeitada_nao_e_reaproveitado(auth_client, invoice, mp_create):
+    from django.utils import timezone
+
+    invoice.status = InvoiceStatus.REJECTED
+    invoice.payment_id_mp = "111"
+    invoice.pix_code = "antigo"
+    invoice.pix_expires_at = timezone.now() + dt.timedelta(minutes=20)
+    invoice.save()
+    assert auth_client.post(url(invoice.pk), {}, format="json").status_code == 201
+    assert mp_create.call_count == 1
 
 
 def test_fatura_rejeitada_por_pix_expirado_volta_a_pendente(auth_client, invoice, mp_create):
@@ -227,12 +254,40 @@ def test_mp_fora_do_ar_da_502_sem_vazar_detalhes(auth_client, invoice, respx_moc
     assert invoice.pix_code == ""
 
 
-def test_mp_recusa_400_da_502_sem_retentativa(auth_client, invoice, respx_mock):
-    route = respx_mock.post(MP_PAYMENTS).respond(400, json={"message": "payer.email invalid"})
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+def test_mp_recusa_4xx_da_502_mp_rejected_sem_retentativa(
+    auth_client, invoice, respx_mock, caplog, status
+):
+    error = {
+        "message": "payer.email fulano@example.com invalid",
+        "error": "bad_request",
+        "status": status,
+        "cause": [{"code": 4050, "description": "payer.email fulano@example.com invalid"}],
+    }
+    route = respx_mock.post(MP_PAYMENTS).respond(status, json=error)
     response = auth_client.post(url(invoice.pk), {}, format="json")
     assert response.status_code == 502
-    assert "payer" not in response.content.decode()
+    assert response.json() == {
+        "ok": False,
+        "code": "MP_REJECTED",
+        "message": "O Mercado Pago recusou a criação do pagamento Pix.",
+    }
     assert route.call_count == 1
+    if status != 404:
+        record = next(r for r in caplog.records if r.getMessage() == "mercadopago_request_failed")
+        assert (record.status, record.mp_error, record.mp_causes) == (
+            status,
+            "bad_request",
+            ["4050"],
+        )
+    assert "fulano@example.com" not in caplog.text
+
+
+def test_corpo_de_erro_do_mp_malformado_nao_quebra_o_log(auth_client, invoice, respx_mock):
+    respx_mock.post(MP_PAYMENTS).respond(400, content=b"nao json")
+    assert auth_client.post(url(invoice.pk), {}, format="json").json()["code"] == "MP_REJECTED"
+    respx_mock.post(MP_PAYMENTS).respond(400, json=[1])
+    assert auth_client.post(url(invoice.pk), {}, format="json").json()["code"] == "MP_REJECTED"
 
 
 def test_sem_token_configurado_da_503(auth_client, invoice, settings, respx_mock):
@@ -246,7 +301,149 @@ def test_sem_token_configurado_da_503(auth_client, invoice, settings, respx_mock
 
 def test_limite_de_10_pix_por_minuto(auth_client, invoice, mp_create):
     for _ in range(10):
-        assert auth_client.post(url(invoice.pk), {}, format="json").status_code == 201
+        assert auth_client.post(url(invoice.pk), {}, format="json").status_code in (200, 201)
     response = auth_client.post(url(invoice.pk), {}, format="json")
     assert response.status_code == 429
     assert response.json()["code"] == "RATE_LIMITED"
+
+
+# --- Sem lock durante o HTTP; corridas -------------------------------------------------------
+
+
+def _in_thread(fn):
+    """Roda `fn` em outra thread (outra conexao) e devolve o resultado ou a excecao."""
+    import threading
+
+    from django.db import connections
+
+    box: dict = {}
+
+    def target():
+        try:
+            box["result"] = fn()
+        except Exception as exc:
+            box["error"] = exc
+        finally:
+            connections.close_all()
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    thread.join(10)
+    return box
+
+
+@pytest.mark.django_db(transaction=True)
+def test_fatura_nao_fica_travada_durante_a_chamada_ao_mp(respx_mock):
+    from django.db import transaction
+
+    from apps.billing.models import Invoice
+    from tests.factories import StoreFactory
+
+    store = StoreFactory()
+    invoice = InvoiceFactory(subscription=SubscriptionFactory(store=store))
+    seen = {}
+
+    def slow_mp(request):
+        def try_lock():
+            with transaction.atomic():
+                Invoice.objects.select_for_update(nowait=True).get(pk=invoice.pk)
+                return True
+
+        seen.update(_in_thread(try_lock))
+        return httpx.Response(201, json=MP_RESPONSE)
+
+    respx_mock.post(MP_PAYMENTS).mock(side_effect=slow_mp)
+    response = owner_client(store).post(url(invoice.pk), {}, format="json")
+    assert response.status_code == 201
+    assert seen == {"result": True}, seen  # nowait nao falhou: nenhum lock aberto
+
+
+@pytest.mark.django_db(transaction=True)
+def test_fatura_aprovada_durante_a_chamada_nao_e_sobrescrita(respx_mock):
+    from apps.billing.models import Invoice
+    from tests.factories import StoreFactory
+
+    store = StoreFactory()
+    invoice = InvoiceFactory(subscription=SubscriptionFactory(store=store), payment_id_mp="555")
+
+    def approve_meanwhile(request):
+        _in_thread(
+            lambda: Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.APPROVED)
+        )
+        return httpx.Response(201, json=MP_RESPONSE)
+
+    respx_mock.post(MP_PAYMENTS).mock(side_effect=approve_meanwhile)
+    response = owner_client(store).post(url(invoice.pk), {}, format="json")
+    assert response.status_code == 409
+    assert response.json()["code"] == "INVOICE_ALREADY_PAID"
+    invoice.refresh_from_db()
+    assert (invoice.status, invoice.payment_id_mp, invoice.pix_code) == (
+        InvoiceStatus.APPROVED,
+        "555",
+        "",
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_pix_valido_gravado_por_outro_clique_durante_a_chamada_e_devolvido(respx_mock):
+    from django.utils import timezone
+
+    from apps.billing.models import Invoice
+    from tests.factories import StoreFactory
+
+    store = StoreFactory()
+    invoice = InvoiceFactory(subscription=SubscriptionFactory(store=store))
+
+    def other_click_meanwhile(request):
+        _in_thread(
+            lambda: Invoice.objects.filter(pk=invoice.pk).update(
+                payment_id_mp="222",
+                pix_code="do-outro-clique",
+                pix_expires_at=timezone.now() + dt.timedelta(minutes=30),
+            )
+        )
+        return httpx.Response(201, json=MP_RESPONSE)
+
+    respx_mock.post(MP_PAYMENTS).mock(side_effect=other_click_meanwhile)
+    response = owner_client(store).post(url(invoice.pk), {}, format="json")
+    assert response.status_code == 200
+    assert response.json()["data"]["created"] is False
+    assert response.json()["data"]["paymentIdMP"] == "222"
+    invoice.refresh_from_db()
+    assert invoice.pix_code == "do-outro-clique"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dois_cliques_concorrentes_ficam_com_um_unico_pix(respx_mock):
+    import itertools
+    import threading
+    import time
+
+    from rest_framework.test import APIClient
+
+    from tests.factories import StoreFactory
+    from tests.utils import authenticate, run_concurrently
+
+    store = StoreFactory()
+    invoice = InvoiceFactory(subscription=SubscriptionFactory(store=store))
+    ids = itertools.count(1)
+    lock = threading.Lock()
+
+    def mp(request):
+        with lock:
+            payment_id = next(ids)
+        time.sleep(0.2)  # os dois cliques se sobrepoem
+        return httpx.Response(201, json={**MP_RESPONSE, "id": payment_id})
+
+    respx_mock.post(MP_PAYMENTS).mock(side_effect=mp)
+
+    def click(_):
+        response = authenticate(APIClient(), store.owner).post(url(invoice.pk), {}, format="json")
+        return response.status_code, response.json()["data"]["paymentIdMP"]
+
+    results = run_concurrently(click, 2)
+    assert 201 in {code for code, _ in results}
+    payment_ids = {pid for _, pid in results}
+    assert len(payment_ids) == 1
+    invoice.refresh_from_db()
+    assert invoice.payment_id_mp == payment_ids.pop()

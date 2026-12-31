@@ -20,6 +20,7 @@ from apps.billing.services.invoices import create_invoice, local_today
 logger = logging.getLogger(__name__)
 
 PIX_EXPIRY_LOOKBACK = dt.timedelta(days=7)
+MAX_FAILED_LISTED = 50
 
 
 def _process_subscription(
@@ -71,6 +72,7 @@ def generate_billing_invoices(now: dt.datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     today = local_today(now)
     stats = {"processed": 0, "created": 0, "skipped": 0, "trial_ended": 0, "errors": 0}
+    failed: list[str] = []
     ids = list(
         Subscription.objects.filter(status=SubscriptionStatus.ACTIVE)
         .order_by("pk")
@@ -91,9 +93,13 @@ def generate_billing_invoices(now: dt.datetime | None = None) -> dict[str, Any]:
                 _process_subscription(subscription, today, now, stats)
         except Exception:
             stats["errors"] += 1
+            if len(failed) < MAX_FAILED_LISTED:
+                failed.append(str(pk))
             logger.exception("generate_billing_invoices_failed", extra={"subscription_id": pk})
     logger.info("generate_billing_invoices_finished", extra={"today": str(today), "stats": stats})
-    return {"today": today.isoformat(), **stats}
+    # Lojas com falha: o job fica `partial` (nao e retentado hoje); amanha elas sao tentadas de
+    # novo, porque o ciclo delas nao avancou.
+    return {"today": today.isoformat(), **stats, "failed_subscriptions": failed}
 
 
 def expire_pix_invoices(now: dt.datetime | None = None) -> dict[str, Any]:

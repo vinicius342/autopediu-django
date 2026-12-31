@@ -12,7 +12,7 @@ handler500 = "apps.core.views.server_error"
 
 urlpatterns = [
     path("healthz", core_views.healthz, name="healthz"),
-    path("healthz/jobs", core_views.healthz_jobs, name="healthz-jobs"),
+    path("healthz/jobs", core_views.HealthzJobsView.as_view(), name="healthz-jobs"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),

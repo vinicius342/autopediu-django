@@ -60,6 +60,9 @@ class JobRun(models.Model):
     class Status(models.TextChoices):
         RUNNING = "running", "Em execucao"
         OK = "ok", "Concluido"
+        # Concluido com falha em parte dos itens (ex.: algumas lojas no ciclo diario): nao e
+        # retentado no mesmo dia; os itens com falha ficam em `stats`.
+        PARTIAL = "partial", "Concluido com falhas"
         ERROR = "error", "Erro"
 
     job_name = models.CharField(max_length=64)
@@ -71,10 +74,16 @@ class JobRun(models.Model):
 
     class Meta:
         db_table = "core_job_run"
+        indexes = [
+            # /healthz/jobs: ultimo `ok` de cada job.
+            models.Index(
+                fields=["job_name", "status", "finished_at"], name="ix_job_run_name_status_end"
+            )
+        ]
         constraints = [
             models.UniqueConstraint(fields=["job_name", "run_key"], name="uq_job_run_name_key"),
             models.CheckConstraint(
-                condition=models.Q(status__in=["running", "ok", "error"]),
+                condition=models.Q(status__in=["running", "ok", "partial", "error"]),
                 name="ck_job_run_status",
             ),
         ]

@@ -62,13 +62,15 @@ F4 (billing, Mercado Pago e jobs):
 - Painel: `GET /billing` (assinatura, preco em centavos), `GET /billing/invoices?status=`,
   `GET /billing/invoices/{id}` (com `ETag`; `If-None-Match` igual responde 304, para o polling da tela do
   Pix), `POST /billing/invoices/generate` (fatura do mes; 201 criada, 200 se ja existe) e
-  `POST /billing/invoices/{id}/pix` (cria um Pix novo no Mercado Pago, valido por 10 min; 10/min por
-  usuario). Valores sempre em centavos; o e-mail do pagador e o da conta, com override opcional.
+  `POST /billing/invoices/{id}/pix` (devolve o Pix pendente ainda valido ou cria outro no Mercado Pago,
+  valido por 30 min por padrao; 10/min por usuario). A criacao nao segura lock nem transacao durante a
+  chamada ao MP. Valores sempre em centavos; o e-mail do pagador e o da conta, com override opcional.
 - Webhook publico `POST /webhooks/mercadopago`: assinatura `x-signature` (HMAC-SHA256, comparacao em
   tempo constante, `ts` com tolerancia de 5 min) e `x-request-id` obrigatorios; throttle proprio (120/min
   por IP). O corpo nunca aprova nada: o pagamento e sempre consultado na API do MP e conferido contra a
   fatura (loja, valor e moeda). A mesma notificacao assinada e processada uma vez (replay/duplicata
-  ignorados); falha do MP responde 500 para o MP reenviar. Toda chamada fica em `MpWebhookEvent`.
+  ignorados); falha do MP responde 500 para o MP reenviar. Toda chamada assinada fica em
+  `MpWebhookEvent`; as recusadas sao agregadas (uma linha por janela de 5 min e log amostrado).
 - Cliente HTTP do MP isolado (`apps/payments/mercadopago/`): `httpx` com timeouts explicitos e uma
   retentativa curta so em 5xx/erro de transporte (o POST leva `X-Idempotency-Key`). Os testes mockam a
   rede com `respx`.
@@ -78,11 +80,13 @@ F4 (billing, Mercado Pago e jobs):
   (execucoes simultaneas saem sem fazer nada), expiracao de Pix a cada execucao, e uma vez por dia a partir
   das 06:00 (America/Sao_Paulo) o ciclo de cobranca (`generate_billing_invoices`) e a limpeza (tokens JWT
   vencidos, eventos de webhook e registros de job com mais de 90 dias). Cada execucao fica em
-  `core_job_run`; job com erro e retentado na execucao seguinte (catch-up) e o comando sai com codigo
-  != 0. Comandos avulsos: `generate_billing_invoices [--date YYYY-MM-DD] [--dry-run]` e
+  `core_job_run`; falha em parte das lojas termina `partial` (lojas listadas nas estatisticas, sem
+  retentativa no dia); falha do job inteiro fica `error` e e retentada ate 6 vezes no dia; em ambos o
+  comando sai com codigo != 0. Comandos avulsos: `generate_billing_invoices [--date YYYY-MM-DD] [--dry-run]` e
   `expire_pix_invoices`.
 - `GET /healthz/jobs`: 200 se o job de 5 min teve sucesso nos ultimos 15 min e o diario rodou hoje (com 1 h
-  de folga apos a hora agendada); senao 503.
+  de folga apos a hora agendada), `status: "degraded"` se o ultimo sucesso foi `partial`; senao 503.
+  Cache de 30 s e throttle de 60/min por IP.
 
 ## Como rodar
 

@@ -8,6 +8,7 @@ import logging
 
 import httpx
 import pytest
+import time_machine
 from rest_framework.test import APIClient
 
 from apps.billing.models import InvoiceStatus
@@ -588,3 +589,85 @@ def test_notificacoes_diferentes_concorrentes_do_mesmo_pagamento(respx_mock):
     invoice.refresh_from_db()
     assert invoice.status == InvoiceStatus.APPROVED
     assert MpWebhookEvent.objects.filter(result="approved").count() == 5
+
+
+# --- Recusas agregadas, tolerancia configuravel e lock_timeout --------------------------------
+
+
+def test_assinaturas_invalidas_gravam_uma_linha_por_janela_e_logam_por_amostragem(
+    api_client, respx_mock, caplog
+):
+    caplog.set_level(logging.WARNING)
+    for i in range(10):
+        response = post_webhook(api_client, signature="lixo", request_id=f"r-{i}")
+        assert response.status_code == 403
+    events = MpWebhookEvent.objects.all()
+    assert [(e.result, e.request_id) for e in events] == [("invalid_signature", "r-0")]
+    sampled = [r for r in caplog.records if r.getMessage() == "mp_webhook_rejected"]
+    assert [r.count_in_window for r in sampled] == [1, 2, 4, 8]
+
+
+def test_nova_janela_grava_outra_linha(api_client, respx_mock):
+    with time_machine.travel(dt.datetime(2026, 12, 30, 12, 0, tzinfo=dt.UTC), tick=False):
+        post_webhook(api_client, signature="lixo")
+        post_webhook(api_client, signature="lixo")
+    with time_machine.travel(dt.datetime(2026, 12, 30, 12, 6, tzinfo=dt.UTC), tick=False):
+        post_webhook(api_client, signature="lixo")
+    assert MpWebhookEvent.objects.count() == 2
+
+
+def test_contador_expirado_entre_add_e_incr(api_client, respx_mock, monkeypatch):
+    from apps.payments.services import webhook as service
+
+    def incr(*args, **kwargs):
+        raise ValueError("chave sumiu")
+
+    monkeypatch.setattr(service.cache, "incr", incr)
+    assert post_webhook(api_client, signature="lixo").status_code == 403
+    assert MpWebhookEvent.objects.count() == 1
+
+
+def test_tolerancia_do_ts_configuravel_por_ambiente(api_client, settings, invoice, mp_ok):
+    old = str(now_ms() - 15 * 60_000)
+    assert post_webhook(api_client, signature=signature_header(PAY_ID, ts=old)).status_code == 403
+    settings.MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS = 20 * 60
+    response = post_webhook(api_client, signature=signature_header(PAY_ID, ts=old))
+    assert response.status_code == 200
+    assert response.json()["data"]["processed"] is True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_fatura_travada_por_outra_transacao_estoura_lock_timeout(respx_mock, monkeypatch):
+    import threading
+
+    from django.db import connections, transaction
+
+    from apps.billing.models import Invoice
+
+    monkeypatch.setattr("apps.payments.services.webhook.INVOICE_LOCK_TIMEOUT", "200ms")
+    invoice = InvoiceFactory()
+    respx_mock.get(PAY_URL).respond(json=mp_payment(invoice))
+    locked, release = threading.Event(), threading.Event()
+
+    def hold():
+        try:
+            with transaction.atomic():
+                Invoice.objects.select_for_update().get(pk=invoice.pk)
+                locked.set()
+                release.wait(10)
+        finally:
+            connections.close_all()
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        assert locked.wait(10)
+        response = post_webhook(APIClient())
+    finally:
+        release.set()
+        thread.join()
+    assert response.status_code == 500
+    event = MpWebhookEvent.objects.get()
+    assert (event.processed, event.result) == (False, "error")
+    # A retentativa do MP processa depois que o lock e liberado.
+    assert post_webhook(APIClient()).json()["data"]["processed"] is True

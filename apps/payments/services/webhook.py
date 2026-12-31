@@ -6,7 +6,8 @@ Regras:
   fatura (loja, valor e moeda) antes de qualquer mudanca;
 - dedupe/replay: a mesma notificacao assinada (`x-request-id` + `data.id`) e processada uma vez
   (constraint `uq_mp_webhook_signed_event`); uma que falhou (MP fora do ar) pode ser reprocessada;
-- toda requisicao vira um `MpWebhookEvent` (auditoria, retencao de 90 dias), sem segredos.
+- toda requisicao com assinatura valida vira um `MpWebhookEvent` (auditoria, retencao de 90
+  dias), sem segredos; as recusadas viram uma linha por janela de 5 min + contagem no cache.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,7 +23,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.core.cache import cache
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -46,6 +49,12 @@ FIELD_LIMIT = 64
 # Uma notificacao "em processamento" ha mais que isso (processo morto) pode ser retomada.
 CLAIM_TIMEOUT = dt.timedelta(minutes=2)
 CURRENCY = "BRL"
+# Requisicoes recusadas (assinatura invalida, sem segredo): uma linha de evento por janela e log
+# amostrado (1a, 2a, 4a, 8a... da janela), em vez de uma linha por requisicao.
+REJECTION_WINDOW_SECONDS = 300
+# Espera maxima pelo lock da fatura (ex.: geracao de Pix na fase de gravacao): falha vira 500 e o
+# MP reenvia, em vez de segurar o worker.
+INVOICE_LOCK_TIMEOUT = "5s"
 
 
 class Result:
@@ -135,6 +144,24 @@ def _log_event(request_id: str, data_id: str, *, signature_ok: bool, result: str
         processed=False,
         result=result,
     )
+
+
+def _record_rejection(request_id: str, data_id: str, result: str) -> int:
+    """Conta a recusa na janela atual (cache); grava UMA linha de evento por janela e loga com
+    amostragem. Devolve a contagem aproximada na janela (DatabaseCache.incr nao e atomico)."""
+    bucket = int(time.time()) // REJECTION_WINDOW_SECONDS
+    key = f"mp_webhook_rejected:{result}:{bucket}"
+    cache.add(key, 0, timeout=REJECTION_WINDOW_SECONDS * 2)
+    try:
+        count = cache.incr(key)
+    except ValueError:  # expirou entre o add e o incr
+        cache.set(key, 1, timeout=REJECTION_WINDOW_SECONDS * 2)
+        count = 1
+    if count == 1:
+        _log_event(request_id, data_id, signature_ok=False, result=result)
+    if count & (count - 1) == 0:  # potencias de 2
+        logger.warning("mp_webhook_rejected", extra={"result": result, "count_in_window": count})
+    return count
 
 
 def _claim_event(request_id: str, data_id: str) -> MpWebhookEvent | None:
@@ -271,6 +298,8 @@ def _process_payment(
     payment_id = _scalar(payment.get("id")) or data_id
 
     with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute(f"SET LOCAL lock_timeout = '{INVOICE_LOCK_TIMEOUT}'")
         invoice = selectors.lock_invoice(invoice_id) if invoice_id else None
         if invoice is None:
             _finish(event, Result.INVOICE_NOT_FOUND)
@@ -320,8 +349,8 @@ def handle_webhook(request: WebhookRequest, *, now_ms: int | None = None) -> Web
     data_id = extract_data_id(request.query, body)
 
     if not secret:
-        logger.error("mp_webhook_missing_secret")
-        _log_event(request_id, data_id, signature_ok=False, result=Result.MISSING_SECRET)
+        if _record_rejection(request_id, data_id, Result.MISSING_SECRET) == 1:
+            logger.error("mp_webhook_missing_secret")
         raise PaymentServiceUnavailableError()
 
     if not signature.verify_signature(
@@ -330,10 +359,10 @@ def handle_webhook(request: WebhookRequest, *, now_ms: int | None = None) -> Web
         request_id=request_id,
         data_id=data_id,
         now_ms=now_ms,
+        tolerance_ms=settings.MERCADOPAGO_WEBHOOK_TOLERANCE_SECONDS * 1000,
     ):
         # Nunca loga a assinatura recebida nem a esperada.
-        logger.warning("mp_webhook_invalid_signature")
-        _log_event(request_id, data_id, signature_ok=False, result=Result.INVALID_SIGNATURE)
+        _record_rejection(request_id, data_id, Result.INVALID_SIGNATURE)
         raise WebhookSignatureError()
 
     if not data_id:
