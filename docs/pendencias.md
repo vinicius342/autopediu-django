@@ -98,6 +98,8 @@ Legenda: `[ ]` pendente · `[x]` concluido
   (padrao 30 s); do contrario, mover o envio para fila/thread.
 - [ ] Access token continua valido ate 15 min depois de logout, troca/reset de senha ou desativacao da conta
   (so o refresh e revogado). Aceito; reduzir o prazo se o risco crescer.
+- [ ] (F5, revisao item 14) Depois de `password/change` ou do reset de senha, o access emitido antes continua
+  valendo por ate 15 min (JWT sem estado), mesmo com todos os refresh revogados. Aceito e documentado.
 - [ ] (F6) `simplejwt` guarda o refresh em texto puro em `OutstandingToken.token`; avaliar nao armazenar
   (ou armazenar so o `jti`) e limitar o acesso ao admin dessa tabela.
 - [ ] (F6) Scrubbing do Sentry: remover `Authorization`, corpos de `auth/*` (senha, refresh, uid/token) e
@@ -334,3 +336,10 @@ Legenda: `[ ]` pendente · `[x]` concluido
   (reabrir a fatura? bloquear?).
 - [x] `generate_billing_invoices` avulso so abre a transacao externa com `--dry-run`; no modo normal cada
   assinatura tem a propria transacao (como no cron).
+
+## Front integrado e polling (F5)
+
+- [ ] (Revisao item 11) Sem nenhuma aba do painel visivel, o polling de pedidos cai para 30 s: o alerta de
+  pedido novo pode atrasar ate 30 s, contra a meta de 5 s da F5 (com alguma aba visivel, a aba lider usa 5 s).
+- [ ] (Revisao item 11) Com varias abas do painel abertas, a impressao automatica (e o som) se repete em cada
+  aba, como ja acontecia antes da migracao; a aba lider so centraliza a consulta, nao o alerta.
