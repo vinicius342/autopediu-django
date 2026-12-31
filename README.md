@@ -28,7 +28,7 @@ Convencoes: PK uuid4 nas entidades expostas e bigint nas de detalhe; dinheiro em
 pizza, cliente) fica em `clean()`/services, sem FK composta. Os `CHECK` de regex, `ArrayField` e indices
 parciais exigem PostgreSQL: **a partir da F1 a suite nao roda em SQLite**.
 
-F2 (`/api/v1/auth/*`): `register`, `login`, `refresh` (rotativo, com blacklist), `logout`, `me`,
+F2 (`/api/v1/auth/*`): `register`, `login`, `refresh` (rotativo, com blacklist), `logout` (so com o refresh), `me`,
 `password/reset` (resposta sempre igual, sem revelar se o e-mail existe), `password/reset/confirm` e
 `password/change`. O cadastro (`register_owner`) cria usuario, loja, configuracoes padrao e assinatura em
 trial numa unica transacao. JWT no header `Authorization: Bearer` (access 15 min, refresh 7 dias).

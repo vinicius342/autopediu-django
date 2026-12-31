@@ -322,23 +322,33 @@ class TestLogout:
         bearer(api_client, data(login(api_client))["access"])
         assert post(api_client, LOGOUT, {"refresh": "lixo"}).status_code == 204
 
-    def test_nao_revoga_refresh_de_outro_usuario(self, api_client, user):
+    def test_nao_exige_access(self, api_client, user):
+        """Logout so com o refresh: revoga mesmo sem access (ou com ele vencido)."""
+        pair = data(login(api_client))
+        assert post(APIClient(), LOGOUT, {"refresh": pair["refresh"]}).status_code == 204
+        assert post(APIClient(), REFRESH, {"refresh": pair["refresh"]}).status_code == 401
+
+    def test_access_vencido_no_header_e_ignorado(self, api_client, user):
+        pair = data(login(api_client))
+        bearer(api_client, "token.vencido.invalido")
+        assert post(api_client, LOGOUT, {"refresh": pair["refresh"]}).status_code == 204
+        assert post(APIClient(), REFRESH, {"refresh": pair["refresh"]}).status_code == 401
+
+    def test_access_nao_serve_como_refresh(self, api_client, user):
+        pair = data(login(api_client))
+        assert post(APIClient(), LOGOUT, {"refresh": pair["access"]}).status_code == 204
+        assert BlacklistedToken.objects.count() == 0
+        assert post(APIClient(), REFRESH, {"refresh": pair["refresh"]}).status_code == 200
+
+    def test_revoga_so_o_refresh_informado(self, api_client, user):
         other = UserFactory()
         other_pair = tokens.issue_token_pair(other)
-        bearer(api_client, data(login(api_client))["access"])
-        response = post(api_client, LOGOUT, {"refresh": other_pair.refresh})
-        assert response.status_code == 400
-        assert response.json()["code"] == "INVALID_REFRESH_TOKEN"
-        assert BlacklistedToken.objects.count() == 0
-        assert post(APIClient(), REFRESH, {"refresh": other_pair.refresh}).status_code == 200
-
-    def test_exige_autenticacao(self, api_client, user):
-        pair = data(login(api_client))
-        assert post(APIClient(), LOGOUT, {"refresh": pair["refresh"]}).status_code == 401
+        mine = data(login(api_client))
+        assert post(APIClient(), LOGOUT, {"refresh": other_pair.refresh}).status_code == 204
+        assert post(APIClient(), REFRESH, {"refresh": mine["refresh"]}).status_code == 200
 
     def test_corpo_invalido(self, api_client, user):
-        bearer(api_client, data(login(api_client))["access"])
-        assert post(api_client, LOGOUT, {}).status_code == 400
+        assert post(APIClient(), LOGOUT, {}).status_code == 400
 
     def test_logout_mantem_outras_sessoes(self, api_client, user):
         a = data(login(api_client))

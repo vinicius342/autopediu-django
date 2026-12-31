@@ -73,8 +73,10 @@ Legenda: `[ ]` pendente · `[x]` concluido
 ## Auth e cadastro (F2)
 
 - [x] Rotas `auth/*`, `register_owner` atomico, throttles, e-mail Resend/console, matriz de permissoes.
-- [ ] Rotas `auth/logout`, `auth/me` e `auth/password/change` exigem so usuario autenticado (nao precisam de
-  loja); estao na lista `AUTHENTICATED_ROUTES` da matriz de permissoes.
+- [ ] Rotas `auth/me` e `auth/password/change` exigem so usuario autenticado (nao precisam de loja); estao
+  na lista `AUTHENTICATED_ROUTES` da matriz de permissoes.
+- [x] (F5) `auth/logout` e publica (throttle anon) e revoga pela posse do refresh: funciona com o access
+  vencido. Quem tem o refresh ja poderia usa-lo; revoga-lo nao amplia o acesso.
 - [ ] `password/change` devolve `{access, refresh}` novos (revoga todas as sessoes e mantem a atual); o front
   (F5) precisa guardar o par devolvido. `password/reset/confirm` tambem revoga todas as sessoes.
 - [ ] Reuso de refresh ja rotacionado so responde 401; nao revoga a familia inteira (deteccao de roubo).

@@ -4,6 +4,7 @@ PUBLIC = [
     "register",
     "login",
     "refresh",
+    "logout",
     "password/reset",
     "password/reset/confirm",
 ]
@@ -22,7 +23,6 @@ def test_rotas_publicas_de_auth_sem_security():
 
 def test_rotas_autenticadas_exigem_bearer():
     paths = _paths()
-    assert paths["/api/v1/auth/logout"]["post"]["security"]
     assert paths["/api/v1/auth/me"]["get"]["security"]
     assert paths["/api/v1/auth/password/change"]["post"]["security"]
 

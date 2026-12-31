@@ -53,13 +53,13 @@ PUBLIC_AUTH_ROUTES = {
     "auth/register",
     "auth/login",
     "auth/refresh",
+    "auth/logout",
     "auth/password/reset",
     "auth/password/reset/confirm",
 }
 
 # Exigem so usuario autenticado (nao dependem de loja: ex.: conta de staff sem loja).
 AUTHENTICATED_ROUTES = {
-    "auth/logout",
     "auth/me",
     "auth/password/change",
 }
@@ -182,6 +182,7 @@ PUBLIC_AUTH_LIMITS = {
     "auth/register": 5,
     "auth/login": 5,
     "auth/refresh": 120,
+    "auth/logout": 120,
     "auth/password/reset": 3,
     "auth/password/reset/confirm": 120,
 }

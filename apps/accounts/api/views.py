@@ -130,18 +130,29 @@ class AuthenticatedView(APIView):
     permission_classes = [IsAuthenticated]
 
 
-class LogoutView(AuthenticatedView):
+class LogoutView(PublicAuthView):
+    """Logout so com o refresh: funciona com o access ja vencido (o front nao precisa renovar
+    antes). Sem autenticacao: um `Authorization` vencido no header e ignorado, nao gera 401."""
+
+    throttle_classes = [AnonRateThrottle]
+
     @extend_schema(
         operation_id="auth_logout",
-        description="Revoga o refresh informado (idempotente). Responde 204.",
+        description=(
+            "Revoga o refresh informado (idempotente; refresh inválido, vencido ou já revogado "
+            "também responde 204). Não exige access: a posse do refresh basta."
+        ),
         request=RefreshInputSerializer,
-        responses={204: OpenApiResponse(description="Sessão encerrada.")},
+        responses={
+            204: OpenApiResponse(description="Sessão encerrada."),
+            400: OpenApiResponse(description="Corpo inválido."),
+            429: OpenApiResponse(description="Muitas requisições."),
+        },
     )
     def post(self, request: Request) -> Response:
         serializer = RefreshInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        if not tokens.revoke_refresh_token(serializer.validated_data["refresh"], request.user):  # type: ignore[arg-type]
-            raise DomainError("INVALID_REFRESH_TOKEN", "Token de atualização inválido.")
+        tokens.revoke_refresh_token(serializer.validated_data["refresh"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

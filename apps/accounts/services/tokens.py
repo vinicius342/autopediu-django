@@ -77,14 +77,15 @@ def rotate_refresh_token(token: str) -> TokenPair:
     return _pair(refresh, user)
 
 
-def revoke_refresh_token(token: str, user: User) -> bool:
-    """Revoga um refresh do proprio usuario. Idempotente: token invalido/expirado/ja revogado
-    conta como ja revogado (True). Token de outro usuario NAO e revogado (False)."""
+def revoke_refresh_token(token: str, user: User | None = None) -> bool:
+    """Revoga um refresh. Idempotente: token invalido/expirado/ja revogado conta como ja revogado
+    (True). Com `user`, token de outro usuario NAO e revogado (False). Sem `user` (logout so com o
+    refresh), a posse do refresh basta: quem o tem ja poderia usa-lo, revoga-lo nao amplia nada."""
     try:
         refresh = RefreshToken(token)  # type: ignore[arg-type]
     except TokenError:
         return True
-    if str(refresh.payload.get(api_settings.USER_ID_CLAIM)) != str(user.pk):
+    if user is not None and str(refresh.payload.get(api_settings.USER_ID_CLAIM)) != str(user.pk):
         return False
     refresh.blacklist()
     return True
