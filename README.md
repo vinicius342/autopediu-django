@@ -3,7 +3,7 @@
 Backend do AutoPediu: Django 5.2 LTS + DRF + PostgreSQL 16 (monólito modular), hospedado na Railway.
 Especificação completa: `docs/MIGRACAO_DJANGO.md` do repositório `autoPediu-backend`.
 
-## Estado atual: F2 (autenticacao e cadastro) sobre a F1
+## Estado atual: F3 (clientes e pedidos) sobre a F2
 
 F0 (esqueleto): settings por ambiente, `User` customizado (UUID, e-mail unico case-insensitive), envelope
 `{ok, data}` / `{ok:false, ...}` com camelCase, exception handler, middleware de `X-Request-ID`,
@@ -36,6 +36,21 @@ Throttles: login 5/min por IP+e-mail e 20/h por e-mail, troca de senha 5/min por
 por IP, reset 3/h por IP e por e-mail. E-mail
 transacional via [Resend](https://resend.com) em producao (`RESEND_API_KEY` e `DEFAULT_FROM_EMAIL` so por
 ambiente; obrigatorios em prod); em dev o e-mail sai no console.
+
+F3 (clientes e pedidos):
+
+- Publico (sem token): `POST /public/stores/{storeId}/customers/lookup`, `POST .../customers`,
+  `PATCH .../customers/{customerId}`, enderecos em `.../customers/{customerId}/addresses[/{addressId}]`,
+  `POST /public/stores/{storeId}/orders` e `GET .../customers/{customerId}/orders`.
+- Painel: `GET /orders`, `GET /orders/changes?since=` (polling com sobreposicao de 5 s e `deletedIds`),
+  `GET|PATCH|DELETE /orders/{id}` (soft delete).
+- `create_order`: idempotencia por `clientRequestId` (UNIQUE parcial + fingerprint; mesmo conteudo repete o
+  pedido, conteudo diferente da 409), loja bloqueada/fechada/pausada, categoria, forma de pagamento,
+  complementos, pizza meio a meio, area de entrega e `PRICE_CHANGED` (409 com o total atual). Dinheiro em
+  centavos; transicoes de status livres; `adjustment` de pagamento nao altera o total.
+- `Pizza.available=false` desliga a pizza inteira (tamanhos e sabores) no pedido e no cardapio publico.
+- Cliente publico sem token: identificado pelo `customerId` e pelo lookup por telefone; mitigado por
+  throttles por IP e por telefone (ver `docs/pendencias.md`).
 
 ## Como rodar
 

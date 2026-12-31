@@ -5,25 +5,12 @@ As chaves usam hash (sem e-mail em claro no cache). Contam toda tentativa, nao s
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 from rest_framework.request import Request
 from rest_framework.throttling import SimpleRateThrottle
 
-
-class FailFastThrottleMixin:
-    """Avalia os throttles NA ORDEM e para no primeiro que bloqueia (o DRF avalia todos).
-    Assim, quem ja foi barrado por IP nao grava linhas por e-mail no cache."""
-
-    def check_throttles(self, request: Request) -> None:
-        for throttle in self.get_throttles():  # type: ignore[attr-defined]
-            if not throttle.allow_request(request, self):
-                self.throttled(request, throttle.wait())  # type: ignore[attr-defined]
-
-
-def _digest(*parts: str) -> str:
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
+from apps.core.throttles import digest
 
 
 def _submitted_email(request: Request) -> str:
@@ -40,7 +27,7 @@ class LoginThrottle(SimpleRateThrottle):
     def get_cache_key(self, request: Request, view: Any) -> str:
         return self.cache_format % {
             "scope": self.scope,
-            "ident": _digest(self.get_ident(request), _submitted_email(request)),
+            "ident": digest(self.get_ident(request), _submitted_email(request)),
         }
 
 
@@ -53,7 +40,7 @@ class LoginEmailThrottle(SimpleRateThrottle):
     def get_cache_key(self, request: Request, view: Any) -> str:
         return self.cache_format % {
             "scope": self.scope,
-            "ident": _digest(_submitted_email(request)),
+            "ident": digest(_submitted_email(request)),
         }
 
 
@@ -83,7 +70,7 @@ class PasswordResetEmailThrottle(SimpleRateThrottle):
     def get_cache_key(self, request: Request, view: Any) -> str:
         return self.cache_format % {
             "scope": self.scope,
-            "ident": "email-" + _digest(_submitted_email(request)),
+            "ident": "email-" + digest(_submitted_email(request)),
         }
 
 

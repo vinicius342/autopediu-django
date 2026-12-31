@@ -110,7 +110,7 @@ def applicable_complements(
     return list(queryset.distinct().order_by("name", "id"))
 
 
-def _number(value: Any) -> int | float | None:
+def js_number(value: Any) -> int | float | None:
     """Equivalente a `Number(x)` do front para number/string; None se nao for numero."""
     if isinstance(value, bool):
         return None
@@ -132,7 +132,7 @@ def _number(value: Any) -> int | float | None:
 
 
 def _quantity(value: Any) -> int:
-    number = _number(value)
+    number = js_number(value)
     if (
         number is None
         or (isinstance(number, float) and not (math.isfinite(number) and number.is_integer()))
@@ -184,7 +184,7 @@ def _selected_options(entry: dict[str, Any]) -> list[dict[str, Any]]:
     for option in entry.get("options") or []:
         if not isinstance(option, dict):
             continue
-        number = _number(option.get("quantity"))
+        number = js_number(option.get("quantity"))
         if number is not None and number > 0:
             selected.append(option)
     return selected

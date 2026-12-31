@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.services import auth, password_reset, register, tokens
 from apps.core.exceptions import INVALID_SESSION_MESSAGE, DomainError
+from apps.core.throttles import FailFastThrottleMixin
 from apps.stores import selectors as store_selectors
 from apps.stores.models import Store
 
@@ -26,7 +27,6 @@ from .serializers import (
     TokenPairSerializer,
 )
 from .throttles import (
-    FailFastThrottleMixin,
     LoginEmailThrottle,
     LoginThrottle,
     PasswordChangeThrottle,

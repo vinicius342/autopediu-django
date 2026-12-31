@@ -396,12 +396,15 @@ class PublicPizzaListView(PublicCatalogView):
 @extend_schema_view(
     get=extend_schema(
         operation_id="public_pizza_sizes",
-        description="Tamanhos da pizza; 404 se a pizza não for da loja.",
-        responses=s.PizzaSizeSerializer(many=True),
+        description=(
+            "Tamanhos da pizza; 404 se a pizza não for da loja. `available` já considera a pizza "
+            "(pizza desligada = tamanhos indisponíveis)."
+        ),
+        responses=s.PublicPizzaSizeSerializer(many=True),
     )
 )
 class PublicPizzaSizeListView(PublicCatalogView):
-    output_serializer = s.PizzaSizeSerializer
+    output_serializer = s.PublicPizzaSizeSerializer
 
     def items(self, store: Store, **kwargs: Any) -> Any:
         pizza = get_object_or_404(Pizza, pk=kwargs["pizza_id"], store=store)
@@ -411,12 +414,15 @@ class PublicPizzaSizeListView(PublicCatalogView):
 @extend_schema_view(
     get=extend_schema(
         operation_id="public_pizza_flavors",
-        description="Sabores da pizza com pricesBySizeId; 404 se a pizza não for da loja.",
-        responses=s.PizzaFlavorSerializer(many=True),
+        description=(
+            "Sabores da pizza com pricesBySizeId; 404 se a pizza não for da loja. `available` "
+            "já considera a pizza (pizza desligada = sabores indisponíveis)."
+        ),
+        responses=s.PublicPizzaFlavorSerializer(many=True),
     )
 )
 class PublicPizzaFlavorListView(PublicCatalogView):
-    output_serializer = s.PizzaFlavorSerializer
+    output_serializer = s.PublicPizzaFlavorSerializer
 
     def items(self, store: Store, **kwargs: Any) -> Any:
         pizza = get_object_or_404(Pizza, pk=kwargs["pizza_id"], store=store)

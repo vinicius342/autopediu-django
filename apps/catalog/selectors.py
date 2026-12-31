@@ -49,8 +49,8 @@ def public_pizzas(store: Store) -> QuerySet[Pizza]:
 
 
 def public_pizza_sizes(store: Store, pizza_id: UUID) -> QuerySet[PizzaSize]:
-    return pizza_size_queryset().filter(store=store, pizza_id=pizza_id)
+    return pizza_size_queryset().filter(store=store, pizza_id=pizza_id).select_related("pizza")
 
 
 def public_pizza_flavors(store: Store, pizza_id: UUID) -> QuerySet[PizzaFlavor]:
-    return pizza_flavor_queryset().filter(store=store, pizza_id=pizza_id)
+    return pizza_flavor_queryset().filter(store=store, pizza_id=pizza_id).select_related("pizza")

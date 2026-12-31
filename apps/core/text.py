@@ -18,3 +18,8 @@ _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 def has_unstorable_chars(value: str) -> bool:
     """True se o texto tem NUL ou surrogate solto: o Postgres nao grava (viraria 500)."""
     return _UNSTORABLE.search(value) is not None
+
+
+def strip_unstorable_chars(value: str) -> str:
+    """Remove NUL e surrogates soltos (que o Postgres nao grava) de texto livre."""
+    return _UNSTORABLE.sub("", value)

@@ -11,10 +11,10 @@ from apps.stores.api.serializers import (
 
 from .catalog_serializers import (
     CategorySerializer,
-    PizzaFlavorSerializer,
     PizzaSerializer,
-    PizzaSizeSerializer,
     ProductSerializer,
+    PublicPizzaFlavorSerializer,
+    PublicPizzaSizeSerializer,
 )
 from .complement_serializers import PublicComplementSerializer
 
@@ -22,8 +22,8 @@ from .complement_serializers import PublicComplementSerializer
 class MenuPizzaSerializer(PizzaSerializer):
     """Pizza publica com tamanhos e sabores aninhados (sabores com `pricesBySizeId`)."""
 
-    sizes = PizzaSizeSerializer(many=True, read_only=True)
-    flavors = PizzaFlavorSerializer(many=True, read_only=True)
+    sizes = PublicPizzaSizeSerializer(many=True, read_only=True)
+    flavors = PublicPizzaFlavorSerializer(many=True, read_only=True)
 
     class Meta(PizzaSerializer.Meta):
         model = Pizza

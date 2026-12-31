@@ -107,7 +107,9 @@ Legenda: `[ ]` pendente · `[x]` concluido
 ## Catálogo
 
 - [x] D7 (decidida em 2026-12-30): `Pizza.available=false` desliga a pizza inteira (tamanhos e sabores
-  também). A F3 deve checar `Pizza.available` na criação do pedido; o cardápio público deve refletir isso.
+  também). Implementada na F3: `create_order` rejeita pizza desligada ("Pizza inexistente ou indisponível.") e
+  o cardápio e as rotas públicas de tamanhos/sabores devolvem `available` efetivo (item E pizza); o painel
+  continua vendo o valor gravado.
 - [x] Contrato único de `DELETE`/unlink (catálogo E complementos): `200 {ok: true, data: true}` (o front faz
   `return true`), OpenAPI com `200` booleano. Sem `message` no topo, como prevê a seção 5: o renderer do
   envelope não suporta campos extras no sucesso; ajuste no `core` se o front exigir.
@@ -150,7 +152,7 @@ Legenda: `[ ]` pendente · `[x]` concluido
 - [ ] Integracao F3 (cache por item): `price_complements` faz uma consulta de complementos aplicaveis por item.
   O service de pedido deve chamar `precheck_complements(raw)` (publico, sem banco) para TODOS os itens antes de
   qualquer leitura e carregar os complementos em lote (um cache por pedido, como o `createDocLoader` do TS).
-- [ ] `_number` (quantidade como string) segue o `Number()` do JS para decimais, notacao cientifica,
+- [ ] `js_number` (quantidade como string) segue o `Number()` do JS para decimais, notacao cientifica,
   `"Infinity"` e os espacos do ECMAScript; DIVERGE de proposito em hexadecimal/binario/octal (`"0x10"`,
   `"0b1"`, `"0o7"`, aceitos pelo `Number()`) e digitos nao-ASCII, tratados como nao numericos (o item e
   ignorado como nao selecionado). Se o front legado depender disso, alinhar.
@@ -165,3 +167,23 @@ Legenda: `[ ]` pendente · `[x]` concluido
   complemento criado durante o delete pode dar 500 raro. Replicar o padrao de `delete_pizza` se importar.
 - [ ] Serializers da loja (`apps/stores/api/serializers.py`) agora sao estritos (sem coercao: `"5"`, `5.0` e
   `true` dao 400 em campos numericos/texto/booleanos); `logoUrl` (URLField) e datas seguem com o parse padrao.
+
+## Clientes e pedidos (F3)
+
+- [x] Rotas publicas `/public/stores/{storeId}/customers[...]` (lookup por telefone, criar, editar, enderecos),
+  pedidos publicos (criar, listar por cliente) e painel (`/orders`, `/orders/changes`, `/orders/{id}`).
+- [ ] **Identificacao do cliente publico:** nao ha token; vale o `customerId` (UUID) da URL/corpo e o lookup por
+  telefone (resposta minima: `id`, `name`, `phoneNumber`). Risco aceito pelo plano, mitigado por throttles
+  (escopos novos `customer_lookup_phone` 10/min e `order_create_phone` 5/min, alem dos por IP). Quem
+  descobrir um telefone obtem o `customerId`; avaliar um segundo fator se isso virar problema.
+- [ ] Front (F5): chamar o lookup so com o telefone completo e com debounce (cota de 10/min por telefone).
+- [ ] `POST /customers` e find-or-create: 201 quando cria, 200 quando o telefone ja existe na loja (nome
+  mantido). Troca de telefone para um ja usado: 409 `CUSTOMER_PHONE_IN_USE`.
+- [ ] `customerId` e obrigatorio em todo pedido; a listagem de pedidos do cliente e limitada a 100.
+- [ ] Pedido apagado (soft delete) continua segurando a chave de idempotencia; reenviar o mesmo
+  `clientRequestId` devolve o pedido apagado.
+- [ ] Sem limite de quantidade de enderecos por cliente nem de itens por cliente alem dos limites por pedido.
+- [ ] `/orders/changes` nao limita o quanto `since` pode voltar (sobreposicao de 5 s; `since` exige fuso).
+- [ ] Concorrencia de PATCH/DELETE de pedido tem so a garantia do UPDATE atomico (`touch_update`); sem teste
+  de corrida proprio.
+- [ ] Throttles publicos dependem de `NUM_PROXIES` correto (ver IP real atras do proxy).

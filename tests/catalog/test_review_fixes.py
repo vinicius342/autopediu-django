@@ -21,7 +21,7 @@ from apps.catalog.services import pizza as pizza_service
 from apps.catalog.services import product as product_service
 from apps.catalog.services.complement_rules import (
     ComplementSelectionError,
-    _number,
+    js_number,
     precheck_complements,
 )
 from apps.catalog.services.complement_validation import ComplementInvalidError
@@ -330,16 +330,16 @@ def test_precheck_complements_rejeita_como_o_ts(raw, message):
     "value", ["inf", "-inf", "nan", "NaN", "0x10", "0b1", "\u0663", "1_0", "\u0661"]
 )
 def test_quantidade_string_nao_numerica_vira_nan(value):
-    assert math.isnan(_number(value))
+    assert math.isnan(js_number(value))
 
 
 def test_quantidade_string_como_number_do_js():
-    assert _number(" 2 ") == 2
-    assert _number("1e1") == 10
-    assert _number("") == 0
-    assert _number("Infinity") == math.inf
-    assert _number("-Infinity") == -math.inf
-    assert _number("1e999") == math.inf
+    assert js_number(" 2 ") == 2
+    assert js_number("1e1") == 10
+    assert js_number("") == 0
+    assert js_number("Infinity") == math.inf
+    assert js_number("-Infinity") == -math.inf
+    assert js_number("1e999") == math.inf
 
 
 # --- Revisao 2: corrida de vinculo, espacos JS, campos estritos da loja ---------------------------
@@ -413,10 +413,10 @@ def test_fk_violada_no_commit_vira_400(store, auth_client, monkeypatch, op):
 
 def test_js_whitespace_completo_na_quantidade():
     for space in ("\u1680", "\u2000", "\u200a", "\u202f", "\u205f", "\u3000", "\u00a0", "\ufeff"):
-        assert _number(f"{space}3{space}") == 3, repr(space)
-    assert math.isnan(_number("3\u200b"))  # zero-width space NAO e espaco para o JS
+        assert js_number(f"{space}3{space}") == 3, repr(space)
+    assert math.isnan(js_number("3\u200b"))  # zero-width space NAO e espaco para o JS
     for text in ("0x10", "0b1", "0o7"):  # diverge do JS de proposito
-        assert math.isnan(_number(text))
+        assert math.isnan(js_number(text))
 
 
 @pytest.mark.parametrize(

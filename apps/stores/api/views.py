@@ -143,7 +143,7 @@ class DeliveryAreaView(StoreScopedMixin, APIView):
 class PublicView(APIView):
     authentication_classes: list[Any] = []
     permission_classes = [AllowAny]
-    throttle_classes = [AnonRateThrottle]
+    throttle_classes: list[Any] = [AnonRateThrottle]
 
 
 class PublicStoreBySlugView(PublicView):

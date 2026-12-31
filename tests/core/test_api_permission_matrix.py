@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import pytest
+from django.core.cache import cache
 from django.urls import URLPattern, URLResolver, get_resolver
 from rest_framework.permissions import IsAuthenticated
 
@@ -25,6 +26,21 @@ PUBLIC_ROUTES = {
     "public/stores/<uuid:store_id>/complements",
     "public/stores/<uuid:store_id>/menu",
 }
+
+# Rotas publicas do cliente final (autoatendimento, sem login): aceitam escrita, entao cada metodo
+# tem throttle proprio. Valor = {metodo: requisicoes aceitas antes do 429}; o throttle roda antes
+# da validacao, entao corpo vazio basta. Ver tests/customers e tests/orders para o comportamento.
+CUSTOMERS = "public/stores/<uuid:store_id>/customers"
+PUBLIC_CLIENT_LIMITS = {
+    f"{CUSTOMERS}/lookup": {"post": 20},
+    CUSTOMERS: {"post": 10},
+    f"{CUSTOMERS}/<uuid:customer_id>": {"patch": 10},
+    f"{CUSTOMERS}/<uuid:customer_id>/addresses": {"get": 120, "post": 10},
+    f"{CUSTOMERS}/<uuid:customer_id>/addresses/<uuid:address_id>": {"patch": 10, "delete": 10},
+    f"{CUSTOMERS}/<uuid:customer_id>/orders": {"get": 120},
+    "public/stores/<uuid:store_id>/orders": {"post": 10},
+}
+PUBLIC_CLIENT_ROUTES = set(PUBLIC_CLIENT_LIMITS)
 
 # Rotas de autenticacao SEM credencial (POST). Tem throttle proprio e validam o corpo; ver
 # tests/accounts. Cada uma responde 400 a um corpo vazio, nunca 401/500.
@@ -79,9 +95,10 @@ def methods_of(callback: Any) -> list[str]:
 
 
 ROUTES = api_routes()
-NOT_STORE_ROUTES = PUBLIC_ROUTES | PUBLIC_AUTH_ROUTES | AUTHENTICATED_ROUTES
+NOT_STORE_ROUTES = PUBLIC_ROUTES | PUBLIC_CLIENT_ROUTES | PUBLIC_AUTH_ROUTES | AUTHENTICATED_ROUTES
 PRIVATE = [(r, cb) for r, cb in ROUTES if r not in NOT_STORE_ROUTES]
 PUBLIC = [(r, cb) for r, cb in ROUTES if r in PUBLIC_ROUTES]
+PUBLIC_CLIENT = [(r, cb) for r, cb in ROUTES if r in PUBLIC_CLIENT_ROUTES]
 PUBLIC_AUTH = [(r, cb) for r, cb in ROUTES if r in PUBLIC_AUTH_ROUTES]
 AUTHENTICATED = [(r, cb) for r, cb in ROUTES if r in AUTHENTICATED_ROUTES]
 
@@ -118,6 +135,31 @@ def test_rota_publica_nao_exige_token(api_client, route, callback):
         assert method in READ_METHODS, f"{route}: rota publica com {method}"
         response = getattr(api_client, method)(concrete(route))
         assert response.status_code in (200, 404), f"{method.upper()} {route}"
+
+
+@pytest.mark.parametrize(("route", "callback"), PUBLIC_CLIENT, ids=[r for r, _ in PUBLIC_CLIENT])
+def test_rota_publica_do_cliente_nao_exige_token_e_declara_todos_os_metodos(
+    api_client, route, callback
+):
+    assert callback.cls.authentication_classes == [], route
+    assert set(methods_of(callback)) == set(PUBLIC_CLIENT_LIMITS[route]), route
+    for method in methods_of(callback):
+        response = getattr(api_client, method)(concrete(route), {}, format="json")
+        # Sem token nunca e 401/403; recurso inexistente (ids aleatorios) = 404 e corpo vazio = 400.
+        assert response.status_code in (400, 404), f"{method.upper()} {route}"
+        assert response.json()["ok"] is False
+
+
+@pytest.mark.parametrize(("route", "callback"), PUBLIC_CLIENT, ids=[r for r, _ in PUBLIC_CLIENT])
+def test_rota_publica_do_cliente_e_realmente_limitada(api_client, route, callback):
+    for method, limit in PUBLIC_CLIENT_LIMITS[route].items():
+        cache.clear()
+        for i in range(limit):
+            response = getattr(api_client, method)(concrete(route), {}, format="json")
+            assert response.status_code != 429, (method, route, i)
+        response = getattr(api_client, method)(concrete(route), {}, format="json")
+        assert response.status_code == 429, f"{method.upper()} {route}"
+        assert response.json()["code"] == "RATE_LIMITED"
 
 
 @pytest.mark.parametrize(("route", "callback"), PUBLIC_AUTH, ids=[r for r, _ in PUBLIC_AUTH])

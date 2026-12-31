@@ -222,6 +222,17 @@ class PizzaSizeSerializer(serializers.ModelSerializer[PizzaSize]):
         ]
 
 
+class PublicPizzaSizeSerializer(PizzaSizeSerializer):
+    """Tamanho no cardápio público: `available` é o EFETIVO (D7: pizza desligada desliga os
+    tamanhos); o painel do dono continua vendo o valor gravado."""
+
+    available = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_available(self, obj: PizzaSize) -> bool:
+        return obj.available and obj.pizza.available
+
+
 class OwnerPizzaSizeSerializer(PizzaSizeSerializer):
     class Meta(PizzaSizeSerializer.Meta):
         fields = [*PizzaSizeSerializer.Meta.fields, "created_at", "updated_at"]
@@ -285,6 +296,16 @@ class PizzaFlavorSerializer(serializers.ModelSerializer[PizzaFlavor]):
     def get_prices_by_size_id(self, obj: PizzaFlavor) -> dict[str, int]:
         # `.all()` usa o prefetch de `pizza_flavor_queryset()`: sem query por sabor.
         return {str(p.size_id): p.price_cents for p in obj.prices.all()}
+
+
+class PublicPizzaFlavorSerializer(PizzaFlavorSerializer):
+    """Sabor no cardápio público: `available` efetivo (D7), como nos tamanhos."""
+
+    available = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_available(self, obj: PizzaFlavor) -> bool:
+        return obj.available and obj.pizza.available
 
 
 class OwnerPizzaFlavorSerializer(PizzaFlavorSerializer):

@@ -7,4 +7,6 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("", include("apps.stores.api.urls")),
     path("", include("apps.catalog.api.catalog_urls")),
     path("", include("apps.catalog.api.complement_urls")),
+    path("", include("apps.customers.api.urls")),
+    path("", include("apps.orders.api.urls")),
 ]
